@@ -12,3 +12,4 @@ wheels/
 data/
 cache/
 slop/
+.mplconfig/
