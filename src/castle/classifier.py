@@ -42,29 +42,35 @@ class LinearClassifier(L.LightningModule):
         self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs
     ):
         x, y = batch
-        logits = self(x)
+        logits: torch.Tensor = self(x)
         ce_loss = F.cross_entropy(logits, y)
         weight_reg = self.lmbda * self.linear.weight.pow(2).sum()
         loss = ce_loss + weight_reg
+        acc = (logits.argmax(dim=-1) == y).float().mean()
         self.log("train_loss", loss)
         self.log("train_ce_loss", ce_loss)
         self.log("train_weight_reg", weight_reg)
+        self.log("train_acc", acc)
         return loss
 
     def validation_step(
         self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs
     ):
         x, y = batch
-        logits = self(x)
+        logits: torch.Tensor = self(x)
         loss = F.cross_entropy(logits, y)
+        acc = (logits.argmax(dim=-1) == y).float().mean()
         self.log("val_loss", loss, prog_bar=True)
+        self.log("val_acc", acc, prog_bar=True)
         return loss
 
     def test_step(self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs):
         x, y = batch
-        logits = self(x)
+        logits: torch.Tensor = self(x)
         loss = F.cross_entropy(logits, y)
+        acc = (logits.argmax(dim=-1) == y).float().mean()
         self.log("test_loss", loss)
+        self.log("test_acc", acc)
         return loss
 
     def configure_optimizers(self):
