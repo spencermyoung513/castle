@@ -49,7 +49,10 @@ class VLMEncoder:
         self.device = torch.device(device)
         self.model = AutoModel.from_pretrained(model_name).to(self.device).eval()
         self.processor = AutoProcessor.from_pretrained(model_name)
-        self.embed_dim = self.model.config.hidden_size
+        cfg = self.model.config
+        self.embed_dim = (
+            getattr(cfg, "projection_dim", None) or cfg.vision_config.hidden_size
+        )
 
     @torch.inference_mode()
     def encode_images(
