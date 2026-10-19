@@ -45,13 +45,13 @@ class LinearClassifier(L.LightningModule):
         logits: torch.Tensor = self(x)
         ce_loss = F.cross_entropy(logits, y)
         weight_reg = self.lmbda * self.linear.weight.pow(2).sum()
-        loss = ce_loss + weight_reg
+        total_loss = ce_loss + weight_reg
         acc = (logits.argmax(dim=-1) == y).float().mean()
-        self.log("train_loss", loss)
-        self.log("train_ce_loss", ce_loss)
-        self.log("train_weight_reg", weight_reg)
-        self.log("train_acc", acc)
-        return loss
+        self.log("train/total-loss", total_loss)
+        self.log("train/ce-loss", ce_loss)
+        self.log("train/weight-reg", weight_reg)
+        self.log("train/acc", acc)
+        return total_loss
 
     def validation_step(
         self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs

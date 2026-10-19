@@ -15,4 +15,5 @@ slop/
 .mplconfig/
 .env
 ckpt/
+logs/
 wandb/
