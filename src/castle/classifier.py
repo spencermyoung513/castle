@@ -58,20 +58,20 @@ class LinearClassifier(L.LightningModule):
     ):
         x, y = batch
         logits: torch.Tensor = self(x)
-        loss = F.cross_entropy(logits, y)
+        ce_loss = F.cross_entropy(logits, y)
         acc = (logits.argmax(dim=-1) == y).float().mean()
-        self.log("val_loss", loss, prog_bar=True)
-        self.log("val_acc", acc, prog_bar=True)
-        return loss
+        self.log("val/ce-loss", ce_loss, prog_bar=True)
+        self.log("val/acc", acc, prog_bar=True)
+        return ce_loss
 
     def test_step(self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs):
         x, y = batch
         logits: torch.Tensor = self(x)
-        loss = F.cross_entropy(logits, y)
+        ce_loss = F.cross_entropy(logits, y)
         acc = (logits.argmax(dim=-1) == y).float().mean()
-        self.log("test_loss", loss)
-        self.log("test_acc", acc)
-        return loss
+        self.log("test/ce-loss", ce_loss)
+        self.log("test/acc", acc)
+        return ce_loss
 
     def configure_optimizers(self):
         optimizer = torch.optim.AdamW(
