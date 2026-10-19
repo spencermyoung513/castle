@@ -12,7 +12,7 @@ from castle.classifier import LinearClassifier
 from castle.helpers import fix_random_seed, get_ckpt_callbacks
 
 
-def main(config: TrainingConfig):
+def train(config: TrainingConfig):
     load_dotenv(override=True)
 
     wandb_project = os.getenv("WANDB_PROJECT")
@@ -25,7 +25,6 @@ def main(config: TrainingConfig):
         )
 
     datamodule = EmbeddingDataModule(
-        dataset=config.dataset,
         encoder_name=config.model.encoder,
         batch_size=config.optimizer.batch_size,
         device=config.run.device,
@@ -77,8 +76,12 @@ def parse_args() -> Namespace:
     return parser.parse_args()
 
 
-if __name__ == "__main__":
+def main():
     args = parse_args()
     with open(args.config, "r") as f:
         config = yaml.safe_load(f)
-    main(TrainingConfig(**config))
+    train(TrainingConfig(**config))
+
+
+if __name__ == "__main__":
+    main()
