@@ -29,19 +29,19 @@ class EmbeddingDataset(Dataset):
 
     def __init__(
         self,
-        h5_path: Path,
+        hdf5_path: Path,
         indices: Sequence[int] | None = None,
     ):
-        self.h5_path = Path(h5_path)
+        self.hdf5_path = Path(hdf5_path)
         self._file: h5py.File | None = None
-        with h5py.File(self.h5_path, "r") as f:
+        with h5py.File(self.hdf5_path, "r") as f:
             n = int(f["embeddings"].shape[0])
         self.indices = list(range(n)) if indices is None else list(indices)
 
     def _get_file(self) -> h5py.File:
         # Re-open per process so DataLoader workers each have their own handle.
         if self._file is None:
-            self._file = h5py.File(self.h5_path, "r")
+            self._file = h5py.File(self.hdf5_path, "r")
         return self._file
 
     def __len__(self) -> int:
@@ -77,8 +77,8 @@ def _infer_num_classes(dataset: CIFAR10 | CIFAR100, labels: np.ndarray) -> int:
     return int(labels.max()) + 1
 
 
-def _write_embedding_h5(
-    h5_path: Path,
+def _write_embedding_hdf5(
+    hdf5_path: Path,
     dataset: CIFAR10 | CIFAR100,
     encoder: VLMEncoder,
     encoder_name: str,
@@ -93,8 +93,8 @@ def _write_embedding_h5(
     probe = encoder.encode_images([dataset[0][0]])
     embed_dim = int(probe.shape[-1])
 
-    h5_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = h5_path.with_suffix(h5_path.suffix + ".tmp")
+    hdf5_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = hdf5_path.with_suffix(hdf5_path.suffix + ".tmp")
     if tmp_path.exists():
         tmp_path.unlink()
 
@@ -118,7 +118,7 @@ def _write_embedding_h5(
 
         for start in tqdm(
             range(0, n, ENCODE_BATCH_SIZE),
-            desc=f"Encoding {dataset_name} -> {h5_path.name}",
+            desc=f"Encoding {dataset_name} -> {hdf5_path.name}",
         ):
             end = min(start + ENCODE_BATCH_SIZE, n)
             images = [dataset[i][0] for i in range(start, end)]
@@ -126,17 +126,17 @@ def _write_embedding_h5(
             emb_ds[start:end] = embeddings.astype(np.float32, copy=False)
             lab_ds[start:end] = labels[start:end]
 
-    tmp_path.replace(h5_path)
+    tmp_path.replace(hdf5_path)
     return embed_dim, num_classes
 
 
-def _read_h5_attrs(h5_path: Path) -> tuple[int, int]:
-    with h5py.File(h5_path, "r") as f:
+def _read_hdf5_attrs(hdf5_path: Path) -> tuple[int, int]:
+    with h5py.File(hdf5_path, "r") as f:
         return int(f.attrs["embed_dim"]), int(f.attrs["num_classes"])
 
 
-def _read_labels(h5_path: Path) -> np.ndarray:
-    with h5py.File(h5_path, "r") as f:
+def _read_labels(hdf5_path: Path) -> np.ndarray:
+    with h5py.File(hdf5_path, "r") as f:
         return np.asarray(f["labels"][:], dtype=np.int64)
 
 
@@ -145,22 +145,27 @@ class EmbeddingDataModule(L.LightningDataModule):
 
     def __init__(
         self,
-        dataset: DatasetName,
         encoder_name: str,
         batch_size: int = 64,
         device: str = "cpu",
-        data_dir: Path = Path("data"),
+        data_dir: Path = Path("data/cifar10"),
         cache_dir: Path = Path("cache"),
         val_ratio: float = 0.1,
         num_workers: int = 0,
         seed: int = 0,
     ):
         super().__init__()
-        self.dataset_name = dataset
+        self.data_dir = Path(data_dir)
+        name = self.data_dir.name
+        if name == "cifar10" or name == "cifar100":
+            self.dataset_name: DatasetName = name
+        else:
+            raise ValueError(
+                f"data_dir name must be 'cifar10' or 'cifar100', got {name!r}"
+            )
         self.encoder_name = encoder_name
         self.batch_size = batch_size
         self.device = device
-        self.data_dir = Path(data_dir)
         self.cache_dir = Path(cache_dir)
         self.val_ratio = val_ratio
         self.num_workers = num_workers
@@ -177,8 +182,8 @@ class EmbeddingDataModule(L.LightningDataModule):
         return self.cache_dir / _encoder_slug(self.encoder_name) / self.dataset_name
 
     def setup(self, stage: str | None = None) -> None:
-        train_path = self.cache_root / "train.h5"
-        test_path = self.cache_root / "test.h5"
+        train_path = self.cache_root / "train.hdf5"
+        test_path = self.cache_root / "test.hdf5"
 
         if not (train_path.exists() and test_path.exists()):
             encoder = VLMEncoder(self.encoder_name, device=self.device)
@@ -189,7 +194,7 @@ class EmbeddingDataModule(L.LightningDataModule):
                 if path.exists():
                     continue
                 raw = _load_cifar(self.dataset_name, self.data_dir, train=train_flag)
-                _write_embedding_h5(
+                _write_embedding_hdf5(
                     path,
                     raw,
                     encoder,
@@ -198,7 +203,7 @@ class EmbeddingDataModule(L.LightningDataModule):
                 )
             del encoder
 
-        self.embed_dim, self.num_classes = _read_h5_attrs(train_path)
+        self.embed_dim, self.num_classes = _read_hdf5_attrs(train_path)
         labels = _read_labels(train_path)
         indices = np.arange(len(labels))
         train_idx, val_idx = train_test_split(
