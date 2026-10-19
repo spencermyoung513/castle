@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal, Sequence
+
+import h5py
+import lightning as L
+import numpy as np
+import torch
+from sklearn.model_selection import train_test_split
+from torch.utils.data import DataLoader, Dataset
+from torchvision.datasets import CIFAR10, CIFAR100
+from tqdm import tqdm
+
+from castle.encoder import VLMEncoder
+
+# Faster mirror than the default torchvision host (CIFAR-10 only).
+_CIFAR10_URL = (
+    "https://huggingface.co/datasets/MIT-OL-AI-D/cifar-10-python/"
+    "resolve/c6e562aecc3a2dd5ee13f9d91630d81219c6a126/cifar-10-python.tar.gz"
+)
+
+ENCODE_BATCH_SIZE = 64
+DatasetName = Literal["cifar10", "cifar100"]
+
+
+class EmbeddingDataset(Dataset):
+    """Index into an HDF5 file of embeddings without loading it into memory."""
+
+    def __init__(
+        self,
+        h5_path: Path,
+        indices: Sequence[int] | None = None,
+    ):
+        self.h5_path = Path(h5_path)
+        self._file: h5py.File | None = None
+        with h5py.File(self.h5_path, "r") as f:
+            n = int(f["embeddings"].shape[0])
+        self.indices = list(range(n)) if indices is None else list(indices)
+
+    def _get_file(self) -> h5py.File:
+        # Re-open per process so DataLoader workers each have their own handle.
+        if self._file is None:
+            self._file = h5py.File(self.h5_path, "r")
+        return self._file
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        row = self.indices[idx]
+        f = self._get_file()
+        x = torch.from_numpy(np.asarray(f["embeddings"][row], dtype=np.float32))
+        y = torch.tensor(int(f["labels"][row]), dtype=torch.long)
+        return x, y
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        state["_file"] = None
+        return state
+
+
+def _encoder_slug(encoder_name: str) -> str:
+    return encoder_name.replace("/", "_")
+
+
+def _load_cifar(name: DatasetName, data_dir: Path, train: bool) -> CIFAR10 | CIFAR100:
+    if name == "cifar10":
+        CIFAR10.url = _CIFAR10_URL
+        return CIFAR10(root=str(data_dir), train=train, download=True)
+    return CIFAR100(root=str(data_dir), train=train, download=True)
+
+
+def _infer_num_classes(dataset: CIFAR10 | CIFAR100, labels: np.ndarray) -> int:
+    if hasattr(dataset, "classes") and dataset.classes is not None:
+        return len(dataset.classes)
+    return int(labels.max()) + 1
+
+
+def _write_embedding_h5(
+    h5_path: Path,
+    dataset: CIFAR10 | CIFAR100,
+    encoder: VLMEncoder,
+    encoder_name: str,
+    dataset_name: str,
+) -> tuple[int, int]:
+    """Encode images into a new HDF5 cache. Returns (embed_dim, num_classes)."""
+    n = len(dataset)
+    labels = np.asarray(dataset.targets, dtype=np.int64)
+    num_classes = _infer_num_classes(dataset, labels)
+
+    # Probe embed dim from a single forward without holding all embeddings.
+    probe = encoder.encode_images([dataset[0][0]])
+    embed_dim = int(probe.shape[-1])
+
+    h5_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = h5_path.with_suffix(h5_path.suffix + ".tmp")
+    if tmp_path.exists():
+        tmp_path.unlink()
+
+    with h5py.File(tmp_path, "w") as f:
+        emb_ds = f.create_dataset(
+            "embeddings",
+            shape=(n, embed_dim),
+            dtype=np.float32,
+            chunks=(min(ENCODE_BATCH_SIZE, n), embed_dim),
+        )
+        lab_ds = f.create_dataset(
+            "labels",
+            shape=(n,),
+            dtype=np.int64,
+            chunks=(min(ENCODE_BATCH_SIZE, n),),
+        )
+        f.attrs["encoder"] = encoder_name
+        f.attrs["dataset"] = dataset_name
+        f.attrs["embed_dim"] = embed_dim
+        f.attrs["num_classes"] = num_classes
+
+        for start in tqdm(
+            range(0, n, ENCODE_BATCH_SIZE),
+            desc=f"Encoding {dataset_name} -> {h5_path.name}",
+        ):
+            end = min(start + ENCODE_BATCH_SIZE, n)
+            images = [dataset[i][0] for i in range(start, end)]
+            embeddings = encoder.encode_images(images).detach().cpu().numpy()
+            emb_ds[start:end] = embeddings.astype(np.float32, copy=False)
+            lab_ds[start:end] = labels[start:end]
+
+    tmp_path.replace(h5_path)
+    return embed_dim, num_classes
+
+
+def _read_h5_attrs(h5_path: Path) -> tuple[int, int]:
+    with h5py.File(h5_path, "r") as f:
+        return int(f.attrs["embed_dim"]), int(f.attrs["num_classes"])
+
+
+def _read_labels(h5_path: Path) -> np.ndarray:
+    with h5py.File(h5_path, "r") as f:
+        return np.asarray(f["labels"][:], dtype=np.int64)
+
+
+class EmbeddingDataModule(L.LightningDataModule):
+    """Lightning DataModule over cached VLM embeddings for classification."""
+
+    def __init__(
+        self,
+        dataset: DatasetName,
+        encoder_name: str,
+        batch_size: int = 64,
+        device: str = "cpu",
+        data_dir: Path = Path("data"),
+        cache_dir: Path = Path("cache"),
+        val_ratio: float = 0.1,
+        num_workers: int = 0,
+        seed: int = 0,
+    ):
+        super().__init__()
+        self.dataset_name = dataset
+        self.encoder_name = encoder_name
+        self.batch_size = batch_size
+        self.device = device
+        self.data_dir = Path(data_dir)
+        self.cache_dir = Path(cache_dir)
+        self.val_ratio = val_ratio
+        self.num_workers = num_workers
+        self.seed = seed
+
+        self.embed_dim: int | None = None
+        self.num_classes: int | None = None
+        self._train_ds: EmbeddingDataset | None = None
+        self._val_ds: EmbeddingDataset | None = None
+        self._test_ds: EmbeddingDataset | None = None
+
+    @property
+    def cache_root(self) -> Path:
+        return self.cache_dir / _encoder_slug(self.encoder_name) / self.dataset_name
+
+    def setup(self, stage: str | None = None) -> None:
+        train_path = self.cache_root / "train.h5"
+        test_path = self.cache_root / "test.h5"
+
+        if not (train_path.exists() and test_path.exists()):
+            encoder = VLMEncoder(self.encoder_name, device=self.device)
+            for split_name, train_flag, path in (
+                ("train", True, train_path),
+                ("test", False, test_path),
+            ):
+                if path.exists():
+                    continue
+                raw = _load_cifar(self.dataset_name, self.data_dir, train=train_flag)
+                _write_embedding_h5(
+                    path,
+                    raw,
+                    encoder,
+                    self.encoder_name,
+                    self.dataset_name,
+                )
+            del encoder
+
+        self.embed_dim, self.num_classes = _read_h5_attrs(train_path)
+        labels = _read_labels(train_path)
+        indices = np.arange(len(labels))
+        train_idx, val_idx = train_test_split(
+            indices,
+            test_size=self.val_ratio,
+            random_state=self.seed,
+            stratify=labels,
+        )
+
+        if stage in (None, "fit"):
+            self._train_ds = EmbeddingDataset(train_path, indices=train_idx.tolist())
+            self._val_ds = EmbeddingDataset(train_path, indices=val_idx.tolist())
+        if stage in (None, "test", "predict"):
+            self._test_ds = EmbeddingDataset(test_path)
+
+    def train_dataloader(self) -> DataLoader:
+        assert self._train_ds is not None
+        return DataLoader(
+            self._train_ds,
+            batch_size=self.batch_size,
+            shuffle=True,
+            num_workers=self.num_workers,
+        )
+
+    def val_dataloader(self) -> DataLoader:
+        assert self._val_ds is not None
+        return DataLoader(
+            self._val_ds,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+        )
+
+    def test_dataloader(self) -> DataLoader:
+        assert self._test_ds is not None
+        return DataLoader(
+            self._test_ds,
+            batch_size=self.batch_size,
+            shuffle=False,
+            num_workers=self.num_workers,
+        )

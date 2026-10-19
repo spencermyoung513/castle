@@ -1,0 +1,100 @@
+import math
+
+import torch
+from torch import nn
+import torch.nn.functional as F
+import lightning as L
+
+
+class LinearClassifier(L.LightningModule):
+    def __init__(
+        self,
+        input_dim: int,
+        num_classes: int,
+        device: str = "cpu",
+        learning_rate: float = 1e-3,
+        lmbda: float = 0.01,
+        warmup_ratio: float = 0.05,
+    ):
+        """Initialize a `LinearClassifier`.
+
+        Args:
+            input_dim: Dimension of the input features.
+            num_classes: Number of classes.
+            device: Accelerator to use for the model. Defaults to "cpu".
+            learning_rate: Learning rate. Defaults to 1e-3.
+            lmbda: L2 penalty on linear weights (bias excluded). Defaults to 0.01.
+            warmup_ratio: Percentage of training steps to use for linear warmup.
+        """
+        super().__init__()
+        self.linear = nn.Linear(input_dim, num_classes, bias=True).to(
+            torch.device(device)
+        )
+        self.learning_rate = learning_rate
+        self.lmbda = lmbda
+        self.warmup_ratio = warmup_ratio
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        logits = self.linear(x)
+        return logits
+
+    def training_step(
+        self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs
+    ):
+        x, y = batch
+        logits = self(x)
+        ce_loss = F.cross_entropy(logits, y)
+        weight_reg = self.lmbda * self.linear.weight.pow(2).sum()
+        loss = ce_loss + weight_reg
+        self.log("train_loss", loss)
+        self.log("train_ce_loss", ce_loss)
+        self.log("train_weight_reg", weight_reg)
+        return loss
+
+    def validation_step(
+        self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs
+    ):
+        x, y = batch
+        logits = self(x)
+        loss = F.cross_entropy(logits, y)
+        self.log("val_loss", loss, prog_bar=True)
+        return loss
+
+    def test_step(self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs):
+        x, y = batch
+        logits = self(x)
+        loss = F.cross_entropy(logits, y)
+        self.log("test_loss", loss)
+        return loss
+
+    def configure_optimizers(self):
+        optimizer = torch.optim.AdamW(
+            self.parameters(), lr=self.learning_rate, weight_decay=0.0
+        )
+
+        total_steps = self.trainer.estimated_stepping_batches
+        warmup_steps = max(1, int(total_steps * self.warmup_ratio))
+
+        def lr_lambda(current_step: int) -> float:
+            if current_step < warmup_steps:
+                return float(current_step + 1) / float(warmup_steps)
+            progress = float(current_step - warmup_steps) / float(
+                max(1, total_steps - warmup_steps)
+            )
+            return max(0.0, 0.5 * (1.0 + math.cos(math.pi * progress)))
+
+        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
+
+        return {
+            "optimizer": optimizer,
+            "lr_scheduler": {
+                "scheduler": scheduler,
+                "interval": "step",
+            },
+        }
+
+
+class ConceptRegularizedLinearClassifier(LinearClassifier):
+    """Modified objective that penalizes the norm of the residual of the projection onto concept subspace."""
+
+    pass
