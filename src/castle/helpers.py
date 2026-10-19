@@ -30,7 +30,7 @@ def get_ckpt_callbacks(ckpt_dir: Path) -> list[ModelCheckpoint]:
     return [
         ModelCheckpoint(
             dirpath=ckpt_dir,
-            monitor="val/total-loss",
+            monitor="val/ce-loss",
             filename="best_val_loss",
             save_top_k=1,
             save_last=True,
