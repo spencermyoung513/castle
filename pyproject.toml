@@ -1,7 +1,7 @@
 [project]
 name = "castle"
 version = "0.1.0"
-description = "Test repo for Concept-ASsisTed LEarning (CASTLE)"
+description = "Official code repository for Concept-ASsisTed LEarning (CASTLE)"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,3 +14,7 @@ dependencies = [
     "tqdm>=4.70.1",
     "transformers>=5.19.0",
 ]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
