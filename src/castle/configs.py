@@ -8,25 +8,26 @@ from pydantic import BaseModel, field_validator
 from castle.encoder import SupportedEncoder
 
 
-def to_snake_case(string: str) -> str:
-    return "_".join(
+def to_kebab_case(string: str) -> str:
+    return "-".join(
         sub(
-            "([A-Z][a-z]+)", r" \1", sub("([A-Z]+)", r" \1", string.replace("-", " "))
+            "([A-Z][a-z]+)",
+            r" \1",
+            sub("([A-Z]+)", r" \1", string.replace("-", " ").replace("_", " ")),
         ).split()
     ).lower()
 
 
 class RunConfig(BaseModel):
     name: str
-    log_dir: Path = Path("logs")
     ckpt_dir: Path = Path("ckpt")
     num_trials: int = 1
     device: Literal["cpu", "cuda", "mps"] = "cpu"
     precision: Literal["bf16-mixed", "fp16", "fp32"] = "bf16-mixed"
 
     @field_validator("name")
-    def cast_to_snake_case(cls, v: str) -> str:
-        return to_snake_case(v)
+    def cast_to_kebab_case(cls, v: str) -> str:
+        return to_kebab_case(v)
 
 
 class OptimizerConfig(BaseModel):
@@ -44,9 +45,17 @@ class ModelConfig(BaseModel):
 
 
 class DataConfig(BaseModel):
-    data_dir: Path = Path("data")
+    data_dir: Path = Path("data/cifar10")
     cache_dir: Path = Path("cache")
     val_ratio: float = 0.1
+
+    @field_validator("data_dir")
+    def validate_dataset_dir(cls, v: Path) -> Path:
+        if v.name not in ("cifar10", "cifar100"):
+            raise ValueError(
+                f"data_dir name must be 'cifar10' or 'cifar100', got {v.name!r}"
+            )
+        return v
 
 
 class TrainingConfig(BaseModel):
@@ -54,4 +63,3 @@ class TrainingConfig(BaseModel):
     optimizer: OptimizerConfig
     model: ModelConfig
     data: DataConfig = DataConfig()
-    dataset: Literal["cifar10", "cifar100"] = "cifar10"
