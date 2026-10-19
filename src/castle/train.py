@@ -3,13 +3,26 @@ from argparse import Namespace
 import os
 import lightning as L
 from dotenv import load_dotenv
+import torch
 import yaml
+from lightning.pytorch.callbacks import LearningRateMonitor
 from lightning.pytorch.loggers import WandbLogger
 
 from castle.configs import TrainingConfig
 from castle.datamodule import EmbeddingDataModule
-from castle.classifier import LinearClassifier
-from castle.helpers import fix_random_seed, get_ckpt_callbacks
+from castle.classifier import ConceptRegularizedLinearClassifier, LinearClassifier
+from castle.encoder import VLMEncoder
+from castle.helpers import fix_random_seed, get_ckpt_callbacks, load_concept_texts
+
+
+def _embed_concepts(config: TrainingConfig) -> torch.Tensor | None:
+    if config.model.concepts is None:
+        return None
+    texts = load_concept_texts(config.model.concepts)
+    encoder = VLMEncoder(config.model.encoder, device=config.run.device)
+    embeddings = encoder.encode_texts(texts).detach().cpu()
+    del encoder
+    return embeddings
 
 
 def train(config: TrainingConfig):
@@ -36,11 +49,24 @@ def train(config: TrainingConfig):
     assert datamodule.embed_dim is not None
     assert datamodule.num_classes is not None
 
+    concept_embeddings = _embed_concepts(config)
+    if concept_embeddings is not None:
+        if concept_embeddings.shape[-1] != datamodule.embed_dim:
+            raise ValueError(
+                f"Concept embed dim {concept_embeddings.shape[-1]} != "
+                f"data embed dim {datamodule.embed_dim}"
+            )
+        if config.model.classifier_type != "linear":
+            raise ValueError(
+                "Concept regularization requires classifier_type='linear', "
+                f"got {config.model.classifier_type!r}"
+            )
+
     for i in range(config.run.num_trials):
         fix_random_seed(i)
 
-        # TODO: Support MLP classifier, concept regularization, etc.
-        model = LinearClassifier(
+        # TODO: Support MLP classifier.
+        shared_kwargs = dict(
             input_dim=datamodule.embed_dim,
             num_classes=datamodule.num_classes,
             device=config.run.device,
@@ -48,13 +74,24 @@ def train(config: TrainingConfig):
             lmbda=config.optimizer.lmbda,
             warmup_ratio=config.optimizer.warmup_ratio,
         )
+        if concept_embeddings is not None:
+            model = ConceptRegularizedLinearClassifier(
+                concept_embeddings=concept_embeddings,
+                gamma=config.optimizer.gamma,
+                **shared_kwargs,
+            )
+        else:
+            model = LinearClassifier(**shared_kwargs)
         logger = WandbLogger(
             name=config.run.name,
             project=wandb_project,
             entity=wandb_entity,
         )
         ckpt_dir = config.run.ckpt_dir / config.run.name / f"version_{i}"
-        callbacks = get_ckpt_callbacks(ckpt_dir)
+        callbacks = [
+            *get_ckpt_callbacks(ckpt_dir),
+            LearningRateMonitor(logging_interval="step"),
+        ]
 
         trainer = L.Trainer(
             accelerator=config.run.device,

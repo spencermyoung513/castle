@@ -103,4 +103,63 @@ class LinearClassifier(L.LightningModule):
 class ConceptRegularizedLinearClassifier(LinearClassifier):
     """Modified objective that penalizes the norm of the residual of the projection onto concept subspace."""
 
-    pass
+    def __init__(
+        self,
+        input_dim: int,
+        concept_embeddings: torch.Tensor,
+        num_classes: int,
+        device: str = "cpu",
+        learning_rate: float = 1e-3,
+        lmbda: float = 0.01,
+        gamma: float = 1.0,
+        warmup_ratio: float = 0.05,
+    ):
+        """Initialize a `ConceptRegularizedLinearClassifier`.
+
+        Args:
+            input_dim: Dimension of the input features.
+            concept_embeddings: Embeddings of the concepts to regularize against.
+            num_classes: Number of classes.
+            device: Accelerator to use for the model. Defaults to "cpu".
+            learning_rate: Learning rate. Defaults to 1e-3.
+            lmbda: L2 penalty on linear weights (bias excluded). Defaults to 0.01.
+            gamma: Strength of concept regularization. Defaults to 1.0.
+            warmup_ratio: Percentage of training steps to use for linear warmup.
+        """
+        super().__init__(
+            input_dim=input_dim,
+            num_classes=num_classes,
+            device=device,
+            learning_rate=learning_rate,
+            lmbda=lmbda,
+            warmup_ratio=warmup_ratio,
+        )
+        self.gamma = gamma
+        if concept_embeddings.ndim != 2:
+            raise ValueError(
+                f"concept_embeddings must be 2-D, got shape {tuple(concept_embeddings.shape)}"
+            )
+        self.register_buffer("concept_embeddings", concept_embeddings)
+        basis, _ = torch.linalg.qr(concept_embeddings.T)
+        self.register_buffer("concept_basis", basis)
+
+    def training_step(
+        self, batch: tuple[torch.Tensor, torch.LongTensor], *args, **kwargs
+    ):
+        x, y = batch
+        logits: torch.Tensor = self(x)
+        ce_loss = F.cross_entropy(logits, y)
+        Q = self.concept_basis
+        projection = (self.linear.weight @ Q) @ Q.T
+        residual = self.linear.weight - projection
+        weight_reg = self.lmbda * projection.pow(2).sum()
+        concept_reg = self.lmbda * self.gamma * residual.pow(2).sum()
+
+        total_loss = ce_loss + weight_reg + concept_reg
+        acc = (logits.argmax(dim=-1) == y).float().mean()
+        self.log("train/total-loss", total_loss)
+        self.log("train/ce-loss", ce_loss)
+        self.log("train/weight-reg", weight_reg)
+        self.log("train/concept-reg", concept_reg)
+        self.log("train/acc", acc)
+        return total_loss

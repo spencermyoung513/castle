@@ -14,10 +14,14 @@ from tqdm import tqdm
 
 from castle.encoder import VLMEncoder
 
-# Faster mirror than the default torchvision host (CIFAR-10 only).
+# Faster mirrors than the default Toronto torchvision host.
 _CIFAR10_URL = (
     "https://huggingface.co/datasets/MIT-OL-AI-D/cifar-10-python/"
     "resolve/c6e562aecc3a2dd5ee13f9d91630d81219c6a126/cifar-10-python.tar.gz"
+)
+_CIFAR100_URL = (
+    "https://huggingface.co/datasets/nakroy/cifar100-python/"
+    "resolve/201a32345d2c6b970e1a36c582930c83e09c96d2/cifar-100-python.tar.gz"
 )
 
 ENCODE_BATCH_SIZE = 64
@@ -68,6 +72,7 @@ def _load_cifar(name: DatasetName, data_dir: Path, train: bool) -> CIFAR10 | CIF
     if name == "cifar10":
         CIFAR10.url = _CIFAR10_URL
         return CIFAR10(root=str(data_dir), train=train, download=True)
+    CIFAR100.url = _CIFAR100_URL
     return CIFAR100(root=str(data_dir), train=train, download=True)
 
 

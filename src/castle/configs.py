@@ -23,7 +23,7 @@ class RunConfig(BaseModel):
     ckpt_dir: Path = Path("ckpt")
     num_trials: int = 1
     device: Literal["cpu", "cuda", "mps"] = "cpu"
-    precision: Literal["bf16-mixed", "fp16", "fp32"] = "bf16-mixed"
+    precision: Literal["bf16-mixed", "32-true"] = "32-true"
 
     @field_validator("name")
     def cast_to_kebab_case(cls, v: str) -> str:
@@ -36,12 +36,20 @@ class OptimizerConfig(BaseModel):
     lmbda: float = 0.01
     learning_rate: float = 1e-3
     warmup_ratio: float = 0.05
+    # Only used if doing concept subspace regularization.
+    gamma: float = 1.0
 
 
 class ModelConfig(BaseModel):
     encoder: SupportedEncoder = "google/siglip2-base-patch16-224"
     concepts: Path | None = None
     classifier_type: Literal["linear", "mlp"] = "linear"
+
+    @field_validator("concepts")
+    def validate_concepts_path(cls, v: Path | None) -> Path | None:
+        if v is not None and not v.is_file():
+            raise ValueError(f"concepts file not found: {v}")
+        return v
 
 
 class DataConfig(BaseModel):
