@@ -44,6 +44,7 @@ def train(config: TrainingConfig):
         data_dir=config.data.data_dir,
         cache_dir=config.data.cache_dir,
         val_ratio=config.data.val_ratio,
+        k_shots=config.data.k_shots,
     )
     datamodule.setup()
     assert datamodule.embed_dim is not None
@@ -86,6 +87,7 @@ def train(config: TrainingConfig):
             name=config.run.name,
             project=wandb_project,
             entity=wandb_entity,
+            config=config.model_dump(mode="json"),
         )
         ckpt_dir = config.run.ckpt_dir / config.run.name / f"version_{i}"
         callbacks = [

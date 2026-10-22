@@ -145,6 +145,22 @@ def _read_labels(hdf5_path: Path) -> np.ndarray:
         return np.asarray(f["labels"][:], dtype=np.int64)
 
 
+def _k_shot_indices(
+    indices: np.ndarray, labels: np.ndarray, k: int, seed: int
+) -> np.ndarray:
+    """Draw exactly k train indices per class, without replacement."""
+    rng = np.random.default_rng(seed)
+    chosen = []
+    for label in np.unique(labels[indices]):
+        pool = indices[labels[indices] == label]
+        if len(pool) < k:
+            raise ValueError(
+                f"class {int(label)} has {len(pool)} train examples, need {k}"
+            )
+        chosen.append(rng.choice(pool, size=k, replace=False))
+    return np.concatenate(chosen)
+
+
 class EmbeddingDataModule(L.LightningDataModule):
     """Lightning DataModule over cached VLM embeddings for classification."""
 
@@ -158,6 +174,7 @@ class EmbeddingDataModule(L.LightningDataModule):
         val_ratio: float = 0.1,
         num_workers: int = 0,
         seed: int = 0,
+        k_shots: int | None = None,
     ):
         super().__init__()
         self.data_dir = Path(data_dir)
@@ -175,6 +192,7 @@ class EmbeddingDataModule(L.LightningDataModule):
         self.val_ratio = val_ratio
         self.num_workers = num_workers
         self.seed = seed
+        self.k_shots = k_shots
 
         self.embed_dim: int | None = None
         self.num_classes: int | None = None
@@ -217,6 +235,8 @@ class EmbeddingDataModule(L.LightningDataModule):
             random_state=self.seed,
             stratify=labels,
         )
+        if self.k_shots is not None:
+            train_idx = _k_shot_indices(train_idx, labels, self.k_shots, self.seed)
 
         if stage in (None, "fit"):
             self._train_ds = EmbeddingDataset(train_path, indices=train_idx.tolist())

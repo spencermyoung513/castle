@@ -56,6 +56,13 @@ class DataConfig(BaseModel):
     data_dir: Path = Path("data/cifar10")
     cache_dir: Path = Path("cache")
     val_ratio: float = 0.1
+    k_shots: int | None = None
+
+    @field_validator("k_shots")
+    def validate_k_shots(cls, v: int | None) -> int | None:
+        if v is not None and v < 1:
+            raise ValueError(f"If specified, k_shots must be >= 1, got {v}")
+        return v
 
     @field_validator("data_dir")
     def validate_dataset_dir(cls, v: Path) -> Path:
