@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Literal
+from typing_extensions import Self
 from re import sub
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from castle.encoder import SupportedEncoder
 
@@ -38,18 +39,28 @@ class OptimizerConfig(BaseModel):
     warmup_ratio: float = 0.05
     # Only used if doing concept subspace regularization.
     gamma: float = 1.0
+    # Only used if training post-hoc CBM.
+    alpha: float = 0.99
 
 
 class ModelConfig(BaseModel):
     encoder: SupportedEncoder = "google/siglip2-base-patch16-224"
     concepts: Path | None = None
-    classifier_type: Literal["linear", "mlp"] = "linear"
+    classifier_type: Literal["linear", "post-hoc-cbm"] = "linear"
 
     @field_validator("concepts")
     def validate_concepts_path(cls, v: Path | None) -> Path | None:
         if v is not None and not v.is_file():
             raise ValueError(f"concepts file not found: {v}")
         return v
+
+    @model_validator(mode="after")
+    def validate_pcbm_gets_concept_embeddings(self) -> Self:
+        if self.classifier_type == "post-hoc-cbm" and self.concepts is None:
+            raise ValueError(
+                "concepts are not specified but classifier_type is 'post-hoc-cbm', which is not allowed"
+            )
+        return self
 
 
 class DataConfig(BaseModel):

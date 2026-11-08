@@ -37,3 +37,12 @@ def get_ckpt_callbacks(ckpt_dir: Path) -> list[ModelCheckpoint]:
             enable_version_counter=False,
         )
     ]
+
+
+def cast_to_float32_matrix(values: np.ndarray | torch.Tensor) -> np.ndarray:
+    if isinstance(values, torch.Tensor):
+        values = values.detach().cpu().numpy()
+    array = np.asarray(values, dtype=np.float32)
+    if array.ndim != 2:
+        raise ValueError(f"expected a 2-D array, got shape {tuple(array.shape)}")
+    return array

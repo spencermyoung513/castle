@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from pathlib import Path
 from typing import Literal, Sequence
 
@@ -145,6 +146,48 @@ def _read_labels(hdf5_path: Path) -> np.ndarray:
         return np.asarray(f["labels"][:], dtype=np.int64)
 
 
+def _read_indexed_rows(
+    hdf5_path: Path, indices: Sequence[int]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Load embedding and label rows. Indices may be unsorted."""
+    index = np.asarray(indices, dtype=np.int64)
+    order = np.argsort(index, kind="stable")
+    with h5py.File(hdf5_path, "r") as handle:
+        embeddings = np.asarray(handle["embeddings"][index[order]], dtype=np.float32)
+        labels = np.asarray(handle["labels"][index[order]], dtype=np.int64)
+    inverse = np.empty_like(order)
+    inverse[order] = np.arange(order.shape[0])
+    return embeddings[inverse], labels[inverse]
+
+
+def _seed_worker(_worker_id: int) -> None:
+    """Seed worker RNGs from the DataLoader generator."""
+    worker_seed = torch.initial_seed() % 2**32
+    random.seed(worker_seed)
+    np.random.seed(worker_seed)
+
+
+def _dataloader(
+    dataset: Dataset,
+    *,
+    batch_size: int,
+    shuffle: bool,
+    num_workers: int,
+    seed: int,
+) -> DataLoader:
+    """Build a DataLoader whose shuffle and workers are fixed by ``seed``."""
+    generator = torch.Generator()
+    generator.manual_seed(seed)
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        num_workers=num_workers,
+        generator=generator,
+        worker_init_fn=_seed_worker,
+    )
+
+
 def _k_shot_indices(
     indices: np.ndarray, labels: np.ndarray, k: int, seed: int
 ) -> np.ndarray:
@@ -244,29 +287,45 @@ class EmbeddingDataModule(L.LightningDataModule):
         if stage in (None, "test", "predict"):
             self._test_ds = EmbeddingDataset(test_path)
 
+    def load_split(
+        self, split: Literal["train", "val", "test"]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Materialize one split as ``(embeddings, labels)``."""
+        dataset = {
+            "train": self._train_ds,
+            "val": self._val_ds,
+            "test": self._test_ds,
+        }[split]
+        if dataset is None:
+            raise RuntimeError(f"{split} split is not set up")
+        return _read_indexed_rows(dataset.hdf5_path, dataset.indices)
+
     def train_dataloader(self) -> DataLoader:
         assert self._train_ds is not None
-        return DataLoader(
+        return _dataloader(
             self._train_ds,
             batch_size=self.batch_size,
             shuffle=True,
             num_workers=self.num_workers,
+            seed=self.seed,
         )
 
     def val_dataloader(self) -> DataLoader:
         assert self._val_ds is not None
-        return DataLoader(
+        return _dataloader(
             self._val_ds,
             batch_size=self.batch_size,
             shuffle=False,
             num_workers=self.num_workers,
+            seed=self.seed,
         )
 
     def test_dataloader(self) -> DataLoader:
         assert self._test_ds is not None
-        return DataLoader(
+        return _dataloader(
             self._test_ds,
             batch_size=self.batch_size,
             shuffle=False,
             num_workers=self.num_workers,
+            seed=self.seed,
         )
