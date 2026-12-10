@@ -1,0 +1,5 @@
+from pydantic import BaseModel
+
+
+class EvaluationMetrics(BaseModel):
+    accuracy: float

@@ -6,6 +6,7 @@ import joblib
 import torch
 from sklearn.linear_model import SGDClassifier
 from castle.models.base import ConceptModel
+from castle.datamodule import EmbeddingDataModule
 
 
 class PostHocConceptBottleneckModel(ConceptModel):
@@ -26,7 +27,9 @@ class PostHocConceptBottleneckModel(ConceptModel):
     def save(self, path: Path):
         joblib.dump(self.classifier, path)
 
-    def fit(self, X: torch.Tensor, y: torch.Tensor) -> Self:
+    def fit(self, datamodule: EmbeddingDataModule) -> Self:
+        datamodule.setup(stage="fit")
+        X, y = datamodule._train_ds[:]
         self.classifier.fit(X.numpy(), y.numpy())
         return self
 
