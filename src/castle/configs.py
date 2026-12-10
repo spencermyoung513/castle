@@ -25,7 +25,7 @@ class DatasetConfig(BaseModel):
 
 
 class TrainConfig(BaseModel):
-    name: str
+    run_name: str
     dataset: DatasetConfig
     concepts_path: Path
     encoder: SupportedEncoder
@@ -35,6 +35,8 @@ class TrainConfig(BaseModel):
     num_trials: int = 1
     device: Literal["cpu", "cuda", "mps"] = "cpu"
     precision: Literal["16", "32"] = "32"
+    batch_size: int = 1
+    num_workers: int = 0
 
     @model_validator(mode="after")
     def validate_concepts_path(self):
