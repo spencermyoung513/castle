@@ -3,7 +3,7 @@ name = "castle"
 version = "0.1.0"
 description = "Official code repository for Concept-ASsisTed LEarning (CASTLE)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "dotenv>=0.9.9",
     "h5py>=3.14.0",
@@ -13,6 +13,7 @@ dependencies = [
     "lightning>=2.6.6",
     "matplotlib>=3.10.9",
     "open-clip-torch>=3.3.0",
+    "polars>=1.0",
     "pillow>=12.3.0",
     "pydantic>=2.14.1",
     "scikit-learn>=1.7.2",
@@ -21,6 +22,7 @@ dependencies = [
     "tqdm>=4.70.1",
     "transformers>=5.19.0",
     "wandb>=0.31.0",
+    "ipympl>=0.10.0",
 ]
 
 [build-system]
