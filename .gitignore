@@ -10,9 +10,8 @@ wheels/
 .venv
 
 data/
-cache/
 .mplconfig/
 .env
-ckpt/
-logs/
+runs/
 wandb/
+deprecated/
