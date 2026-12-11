@@ -15,3 +15,4 @@ class SupportedEncoder(Enum):
 class SupportedConceptModel(Enum):
     PCBM = "pcbm"
     PCBM_H = "pcbm-h"
+    CREG = "creg"

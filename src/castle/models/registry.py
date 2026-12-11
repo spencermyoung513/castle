@@ -2,6 +2,7 @@ from pathlib import Path
 
 from castle.enums import SupportedConceptModel
 from castle.models.base import ConceptModel
+from castle.models.creg import ConceptRegularizedModel
 from castle.models.pcbm import (
     PostHocConceptBottleneckModel,
     HybridPostHocConceptBottleneckModel,
@@ -11,6 +12,7 @@ from castle.models.pcbm import (
 MODEL_REGISTRY: dict[SupportedConceptModel, type[ConceptModel]] = {
     SupportedConceptModel.PCBM: PostHocConceptBottleneckModel,
     SupportedConceptModel.PCBM_H: HybridPostHocConceptBottleneckModel,
+    SupportedConceptModel.CREG: ConceptRegularizedModel,
 }
 
 

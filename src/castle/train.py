@@ -61,7 +61,7 @@ def train(config: TrainConfig):
 
         print(f"Starting Trial {trial_idx + 1} (seed: {seed})")
         model = model_class(
-            random_state=seed,
+            seed=seed,
             concept_embeddings=concept_embeddings,
             device=config.device,
             **config.method.hparams,

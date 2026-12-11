@@ -11,10 +11,8 @@ from castle.datamodule import EmbeddingDataModule
 
 
 class ConceptModel(ABC):
-    def __init__(
-        self, random_state: int, concept_embeddings: torch.Tensor, device: str
-    ):
-        self.random_state = random_state
+    def __init__(self, seed: int, concept_embeddings: torch.Tensor, device: str):
+        self.seed = seed
         self.concept_embeddings = concept_embeddings
         self.device = device
 

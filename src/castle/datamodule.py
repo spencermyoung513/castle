@@ -84,13 +84,18 @@ class EmbeddingDataModule(L.LightningDataModule):
 
         if stage in (None, "fit"):
             self._train_ds = EmbeddingDataset(train_path)
+            self.embed_dim = self._train_ds.embed_dim
             self.num_classes = self._train_ds.num_classes
         if stage in (None, "fit", "validate"):
             self._val_ds = EmbeddingDataset(val_path)
             if stage == "validate":
+                self.embed_dim = self._val_ds.embed_dim
                 self.num_classes = self._val_ds.num_classes
         if stage in (None, "test", "predict"):
             self._test_ds = EmbeddingDataset(test_path)
+            if stage is not None:
+                self.embed_dim = self._test_ds.embed_dim
+                self.num_classes = self._test_ds.num_classes
 
     def train_dataloader(self) -> DataLoader:
         assert self._train_ds is not None

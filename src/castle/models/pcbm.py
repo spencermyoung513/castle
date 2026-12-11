@@ -15,7 +15,7 @@ from castle.models.base import ConceptModel
 class PostHocConceptBottleneckModel(ConceptModel):
     def __init__(
         self,
-        random_state: int,
+        seed: int,
         concept_embeddings: torch.Tensor,
         *,
         alpha: float,
@@ -23,12 +23,12 @@ class PostHocConceptBottleneckModel(ConceptModel):
         device: str,
     ):
         super().__init__(
-            random_state=random_state,
+            seed=seed,
             concept_embeddings=concept_embeddings,
             device=device,
         )
         self.classifier = SGDClassifier(
-            random_state=random_state,
+            random_state=seed,
             loss="log_loss",
             alpha=alpha,
             l1_ratio=l1_ratio,
@@ -69,7 +69,7 @@ class PostHocConceptBottleneckModel(ConceptModel):
             concept_embeddings = torch.from_numpy(checkpoint["concept_embeddings"])
 
         model = cls(
-            random_state=classifier.random_state,
+            seed=classifier.random_state,
             concept_embeddings=concept_embeddings.to(device),
             alpha=classifier.alpha,
             l1_ratio=classifier.l1_ratio,
@@ -107,12 +107,16 @@ class PostHocConceptBottleneckModel(ConceptModel):
 
 
 class _HybridHead(L.LightningModule):
+    concept_embeddings: torch.Tensor
+    concept_weight: torch.Tensor
+    concept_bias: torch.Tensor
+
     def __init__(
         self,
         classifier: SGDClassifier,
         concept_embeddings: torch.Tensor,
         *,
-        random_state: int,
+        seed: int,
         lr: float,
         l2_penalty: float,
     ):
@@ -127,7 +131,7 @@ class _HybridHead(L.LightningModule):
             "concept_bias", torch.as_tensor(classifier.intercept_, dtype=torch.float32)
         )
         with torch.random.fork_rng(devices=[]):
-            torch.random.default_generator.manual_seed(random_state)
+            torch.random.default_generator.manual_seed(seed)
             self.residual_classifier = nn.Linear(
                 concept_embeddings.shape[1],
                 len(classifier.classes_),
@@ -150,14 +154,16 @@ class _HybridHead(L.LightningModule):
         penalty = self.residual_classifier.weight.square().mean()
         return loss + self.l2_penalty * penalty
 
-    def configure_optimizers(self) -> torch.optim.Adam:
-        return torch.optim.Adam(self.residual_classifier.parameters(), lr=self.lr)
+    def configure_optimizers(self) -> torch.optim.AdamW:
+        return torch.optim.AdamW(
+            self.residual_classifier.parameters(), lr=self.lr, weight_decay=0.0
+        )
 
 
 class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
     def __init__(
         self,
-        random_state: int,
+        seed: int,
         concept_embeddings: torch.Tensor,
         *,
         alpha: float,
@@ -168,7 +174,7 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         l2_penalty: float = 0.001,
     ):
         super().__init__(
-            random_state=random_state,
+            seed=seed,
             concept_embeddings=concept_embeddings,
             alpha=alpha,
             l1_ratio=l1_ratio,
@@ -183,7 +189,7 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         return _HybridHead(
             self.classifier,
             self.concept_embeddings,
-            random_state=self.random_state,
+            seed=self.seed,
             lr=self.lr,
             l2_penalty=self.l2_penalty,
         )
