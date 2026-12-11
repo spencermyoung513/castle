@@ -3,11 +3,12 @@ from typing import Self
 
 import lightning as L
 import torch
+from lightning.pytorch.loggers import Logger
 from torch import nn
 from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
-from castle.models.base import ConceptModel
+from castle.models.base import ConceptModel, log_classification_metrics
 
 
 class CregHead(L.LightningModule):
@@ -46,8 +47,40 @@ class CregHead(L.LightningModule):
         X, y = batch
         W_C = self.project_weights_to_concept_subspace()
         W_C_perp = self.linear.weight - W_C
-        penalty = W_C.square().sum() + self.gamma * W_C_perp.square().sum()
-        return F.cross_entropy(self(X), y) + self.lmbda * penalty
+        logits = self(X)
+        loss = F.cross_entropy(logits, y)
+        in_penalty = W_C.square().sum()
+        out_penalty = self.gamma * W_C_perp.square().sum()
+        objective = loss + self.lmbda * (in_penalty + out_penalty)
+        if self.logger is not None:
+            log_classification_metrics(self, "train", logits, y, loss)
+            self.log_dict(
+                {
+                    "train/objective": objective,
+                    "train/in-concept-penalty": self.lmbda * in_penalty,
+                    "train/out-of-concept-penalty": self.lmbda * out_penalty,
+                },
+                on_step=False,
+                on_epoch=True,
+                batch_size=len(y),
+            )
+        return objective
+
+    def validation_step(self, batch: tuple[torch.Tensor, torch.Tensor]) -> None:
+        X, y = batch
+        logits = self(X)
+        log_classification_metrics(self, "val", logits, y, F.cross_entropy(logits, y))
+
+    @torch.no_grad()
+    def concept_alignment(self) -> float:
+        weight_norm = self.linear.weight.norm()
+        if weight_norm == 0:
+            return 0.0
+        return (self.project_weights_to_concept_subspace().norm() / weight_norm).item()
+
+    def on_train_epoch_end(self) -> None:
+        if self.logger is not None:
+            self.log("train/concept-alignment", self.concept_alignment())
 
     def configure_optimizers(self) -> torch.optim.AdamW:
         return torch.optim.AdamW(self.linear.parameters(), lr=self.lr, weight_decay=0.0)
@@ -94,7 +127,9 @@ class ConceptRegularizedModel(ConceptModel):
             gamma=self.gamma,
         )
 
-    def fit(self, datamodule: EmbeddingDataModule) -> Self:
+    def fit(
+        self, datamodule: EmbeddingDataModule, *, logger: Logger | None = None
+    ) -> Self:
         datamodule.setup(stage="fit")
         if datamodule.embed_dim != self.concept_embeddings.shape[1]:
             raise ValueError("Concept and dataset embedding dimensions must match.")
@@ -105,11 +140,16 @@ class ConceptRegularizedModel(ConceptModel):
             accelerator=device.type,
             devices=[device.index or 0] if device.type == "cuda" else 1,
             max_epochs=self.num_epochs,
-            logger=False,
+            logger=logger if logger is not None else False,
+            num_sanity_val_steps=0,
             enable_checkpointing=False,
             enable_model_summary=False,
         )
-        trainer.fit(classifier, train_dataloaders=datamodule.train_dataloader())
+        trainer.fit(
+            classifier,
+            train_dataloaders=datamodule.train_dataloader(),
+            val_dataloaders=datamodule.val_dataloader() if logger is not None else None,
+        )
         classifier.trainer = None
         self._classifier = classifier.to(device).eval()
         return self
@@ -127,12 +167,7 @@ class ConceptRegularizedModel(ConceptModel):
     @property
     @torch.inference_mode()
     def concept_alignment(self) -> float:
-        classifier = self.classifier
-        weight_norm = classifier.linear.weight.norm()
-        if weight_norm == 0:
-            return 0.0
-        proj_weight_norm = classifier.project_weights_to_concept_subspace().norm()
-        return (proj_weight_norm / weight_norm).item()
+        return self.classifier.concept_alignment()
 
     def save(self, path: Path) -> None:
         head = self.classifier

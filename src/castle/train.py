@@ -1,13 +1,20 @@
+from contextlib import nullcontext
+from inspect import signature
 from pathlib import Path
+from time import perf_counter
 
 from tqdm import tqdm
 import h5py
 import torch
 import yaml
+import wandb
+from dotenv import load_dotenv
+from lightning.pytorch.loggers import WandbLogger
 from castle.configs import TrainConfig
 from castle.datamodule import EmbeddingDataModule
 from castle.enums import SupportedEncoder
 from castle.models.encoder import VLMEncoder
+from castle.models.pcbm import PostHocConceptBottleneckModel
 from castle.models.registry import MODEL_REGISTRY, save_model
 from argparse import ArgumentParser
 
@@ -25,8 +32,10 @@ def _configure_output_filters() -> None:
         module=r"^lightning\.pytorch\.utilities\._pytree$",
     )
     logging.getLogger("lightning.pytorch.utilities.rank_zero").addFilter(
-        lambda record: not record.getMessage().startswith(
-            "💡 Tip: For seamless cloud logging and experiment tracking"
+        lambda record: (
+            not record.getMessage().startswith(
+                "💡 Tip: For seamless cloud logging and experiment tracking"
+            )
         )
     )
     # SigLIP 2's default text config warns before the checkpoint config is loaded.
@@ -56,6 +65,9 @@ def _encode_concepts(
 
 
 def train(config: TrainConfig):
+    if config.use_wandb:
+        load_dotenv()
+
     encoder_name = config.encoder.value
     print(f"Encoding concepts with {encoder_name}")
     concept_embeddings = _encode_concepts(
@@ -102,15 +114,40 @@ def train(config: TrainConfig):
             in_memory=config.dataset.in_memory,
         )
 
-        print(f"Fitting a {config.method.name.value} model...")
-        model.fit(datamodule)
+        run = nullcontext()
+        if config.use_wandb:
+            hparams = signature(model_class).bind_partial(**config.method.hparams)
+            hparams.apply_defaults()
+            run_config = config.model_dump(mode="json")
+            run_config["method"]["hparams"] = hparams.arguments
+            run_config["seed"] = seed
+            run_config["trial"] = trial_idx + 1
+            run = wandb.init(
+                name=f"{config.run_name}-trial-{trial_idx + 1}",
+                group=config.run_name,
+                config=run_config,
+                dir=str(run_dir),
+            )
 
-        print("Finished fitting. Computing validation metrics...")
-        metrics = model.evaluate(datamodule, split="val")
+        with run as experiment:
+            logger = (
+                WandbLogger(experiment=experiment) if experiment is not None else None
+            )
+            print(f"Fitting a {config.method.name.value} model...")
+            start = perf_counter()
+            model.fit(datamodule, logger=logger)
 
-        print(f"Validation metrics (Trial {trial_idx + 1}): {metrics}")
-        save_model(model, run_dir / "model.ckpt")
-        print(f"Saved model checkpoint to {run_dir / 'model.ckpt'}")
+            if experiment is not None:
+                experiment.summary["fit-seconds"] = perf_counter() - start
+                if isinstance(model, PostHocConceptBottleneckModel):
+                    experiment.summary["sklearn/n-iter"] = int(model.classifier.n_iter_)
+            else:
+                print("Finished fitting. Computing validation metrics...")
+                metrics = model.evaluate(datamodule, split="val")
+                print(f"Validation metrics (Trial {trial_idx + 1}): {metrics}")
+
+            save_model(model, run_dir / "model.ckpt")
+            print(f"Saved model checkpoint to {run_dir / 'model.ckpt'}")
 
 
 def main():

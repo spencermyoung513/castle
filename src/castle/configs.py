@@ -36,6 +36,7 @@ class TrainConfig(BaseModel):
     num_trials: int = 1
     device: Literal["cpu", "cuda", "mps"] = "cpu"
     batch_size: int = 1
+    use_wandb: bool = False
 
     @model_validator(mode="after")
     def validate_concepts_path(self):
