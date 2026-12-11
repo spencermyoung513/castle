@@ -46,7 +46,9 @@ def _write_split(
             labels[start:end] = [label for _, label in batch]
 
 
-def main(root_dir: Path, encoder: VLMEncoder, *, batch_size: int = DEFAULT_BATCH_SIZE):
+def embed_dataset(
+    root_dir: Path, encoder: VLMEncoder, *, batch_size: int = DEFAULT_BATCH_SIZE
+):
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
 
@@ -84,9 +86,9 @@ def main(root_dir: Path, encoder: VLMEncoder, *, batch_size: int = DEFAULT_BATCH
             (Path(temp_dir) / filename).replace(root_dir / filename)
 
 
-if __name__ == "__main__":
+def main():
     parser = ArgumentParser()
-    parser.add_argument("--dataset-dir", type=Path)
+    parser.add_argument("--dataset-dir", type=Path, required=True)
     parser.add_argument(
         "--encoder",
         choices=[encoder.value for encoder in SupportedEncoder],
@@ -95,8 +97,12 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     args = parser.parse_args()
-    main(
+    embed_dataset(
         args.dataset_dir,
         VLMEncoder(SupportedEncoder(args.encoder), device=args.device),
         batch_size=args.batch_size,
     )
+
+
+if __name__ == "__main__":
+    main()
