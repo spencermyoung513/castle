@@ -65,8 +65,9 @@ class VLMEncoder:
 
     def _init_transformers(self) -> None:
         self.text_kwargs = self.spec["text_kwargs"]
-        self.model = AutoModel.from_pretrained(self.model_name).to(self.device).eval()
-        self.processor = AutoProcessor.from_pretrained(self.model_name)
+        model_id = self.model_name.value
+        self.model = AutoModel.from_pretrained(model_id).to(self.device).eval()
+        self.processor = AutoProcessor.from_pretrained(model_id)
         cfg = self.model.config
         self.embed_dim = (
             getattr(cfg, "projection_dim", None) or cfg.vision_config.hidden_size
