@@ -24,13 +24,19 @@ def _dataloader(
 
 
 class EmbeddingDataset(Dataset):
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, in_memory: bool = False):
         self.path = Path(path)
         self._file: h5py.File | None = None
+        self._data: tuple[torch.Tensor, torch.Tensor] | None = None
         with h5py.File(self.path, "r") as f:
             self.num_embeddings = int(f["embeddings"].shape[0])
             self.embed_dim = int(f["embeddings"].shape[1])
             self.num_classes = int(f.attrs["num_classes"])
+            if in_memory:
+                self._data = (
+                    torch.from_numpy(f["embeddings"].astype(np.float32)[:]),
+                    torch.from_numpy(f["labels"].astype(np.int64)[:]),
+                )
 
     def _get_file(self) -> h5py.File:
         if self._file is None:
@@ -41,6 +47,9 @@ class EmbeddingDataset(Dataset):
         return self.num_embeddings
 
     def __getitem__(self, idx: int | slice) -> tuple[torch.Tensor, torch.Tensor]:
+        if self._data is not None:
+            embeddings, labels = self._data
+            return embeddings[idx], labels[idx]
         f = self._get_file()
         x = torch.from_numpy(np.asarray(f["embeddings"][idx], dtype=np.float32))
         y = torch.from_numpy(np.asarray(f["labels"][idx], dtype=np.int64))
@@ -83,7 +92,8 @@ class EmbeddingDataModule(L.LightningDataModule):
             )
 
         if stage in (None, "fit"):
-            self._train_ds = EmbeddingDataset(train_path)
+            if self._train_ds is None:
+                self._train_ds = EmbeddingDataset(train_path, in_memory=True)
             self.embed_dim = self._train_ds.embed_dim
             self.num_classes = self._train_ds.num_classes
         if stage in (None, "fit", "validate"):
