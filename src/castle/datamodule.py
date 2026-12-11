@@ -68,12 +68,15 @@ class EmbeddingDataModule(L.LightningDataModule):
         batch_size: int = 64,
         device: str = "cpu",
         seed: int = 0,
+        *,
+        in_memory: bool = False,
     ):
         super().__init__()
         self.root_dir = Path(root_dir)
         self.batch_size = batch_size
         self.device = device
         self.seed = seed
+        self.in_memory = in_memory
 
         self.embed_dim: int | None = None
         self.num_classes: int | None = None
@@ -93,16 +96,18 @@ class EmbeddingDataModule(L.LightningDataModule):
 
         if stage in (None, "fit"):
             if self._train_ds is None:
-                self._train_ds = EmbeddingDataset(train_path, in_memory=True)
+                self._train_ds = EmbeddingDataset(train_path, in_memory=self.in_memory)
             self.embed_dim = self._train_ds.embed_dim
             self.num_classes = self._train_ds.num_classes
         if stage in (None, "fit", "validate"):
-            self._val_ds = EmbeddingDataset(val_path)
+            if self._val_ds is None:
+                self._val_ds = EmbeddingDataset(val_path, in_memory=self.in_memory)
             if stage == "validate":
                 self.embed_dim = self._val_ds.embed_dim
                 self.num_classes = self._val_ds.num_classes
         if stage in (None, "test", "predict"):
-            self._test_ds = EmbeddingDataset(test_path)
+            if self._test_ds is None:
+                self._test_ds = EmbeddingDataset(test_path, in_memory=self.in_memory)
             if stage is not None:
                 self.embed_dim = self._test_ds.embed_dim
                 self.num_classes = self._test_ds.num_classes

@@ -1,0 +1,17 @@
+run_name: creg
+dataset:
+  name: cifar-10
+  root_dir: data/cifar-10
+  in_memory: true
+concepts_path: data/cifar-10/concepts-lf-cbm.txt
+encoder: google/siglip2-base-patch16-224
+method:
+  name: creg
+  hparams:
+    num_epochs: 20
+    lr: 0.01
+    lmbda: 0.001
+    gamma: 1
+num_trials: 1
+device: mps
+batch_size: 256

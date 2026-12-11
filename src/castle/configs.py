@@ -13,6 +13,7 @@ class MethodConfig(BaseModel):
 class DatasetConfig(BaseModel):
     name: SupportedDataset
     root_dir: Path
+    in_memory: bool = False
 
     @model_validator(mode="after")
     def validate_embeddings_exist(self):

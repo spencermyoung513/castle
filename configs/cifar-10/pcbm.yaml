@@ -2,6 +2,7 @@ run_name: pcbm-warmup
 dataset:
   name: cifar-10
   root_dir: data/cifar-10
+  in_memory: true
 concepts_path: data/cifar-10/concepts-lf-cbm.txt
 encoder: google/siglip2-base-patch16-224
 method:
