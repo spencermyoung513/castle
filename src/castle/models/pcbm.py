@@ -105,6 +105,10 @@ class PostHocConceptBottleneckModel(ConceptModel):
         C = torch.matmul(X.to(self.device), self.concept_embeddings.T)
         return torch.tensor(self.classifier.decision_function(C.cpu().numpy()))
 
+    @property
+    def concept_alignment(self) -> float | None:
+        return 1.0
+
 
 class _HybridHead(L.LightningModule):
     concept_embeddings: torch.Tensor
@@ -219,6 +223,10 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         if self._head is None:
             raise ValueError("Fit the hybrid model before predicting.")
         return self._head(X.to(self.device)).cpu()
+
+    @property
+    def concept_alignment(self) -> float | None:
+        return None
 
     def _checkpoint(self) -> dict:
         if self._head is None:

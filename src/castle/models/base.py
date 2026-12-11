@@ -42,7 +42,13 @@ class ConceptModel(ABC):
             logits = self.predict_class_logits(X_batch)
             correct += torch.eq(logits.argmax(dim=1), y_batch).sum().item()
             total += len(y_batch)
-        return EvaluationMetrics(accuracy=correct / total)
+        return EvaluationMetrics(
+            accuracy=correct / total, concept_alignment=self.concept_alignment
+        )
 
     @abstractmethod
     def predict_class_logits(self, X: torch.Tensor) -> torch.Tensor: ...
+
+    @property
+    @abstractmethod
+    def concept_alignment(self) -> float | None: ...
