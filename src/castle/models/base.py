@@ -1,16 +1,26 @@
 from __future__ import annotations
 from pathlib import Path
+from typing import Self, Literal
 from castle.metrics import EvaluationMetrics
 
 import torch
 from abc import ABC, abstractmethod
+from tqdm import tqdm
 
 from castle.datamodule import EmbeddingDataModule
 
 
 class ConceptModel(ABC):
+    def __init__(
+        self, random_state: int, concept_embeddings: torch.Tensor, device: str
+    ):
+        self.random_state = random_state
+        self.concept_embeddings = concept_embeddings
+        self.device = device
+
+    @classmethod
     @abstractmethod
-    def load(self, path: Path): ...
+    def load(cls, path: Path, *, device: str = "cpu") -> Self: ...
 
     @abstractmethod
     def save(self, path: Path): ...
@@ -18,11 +28,19 @@ class ConceptModel(ABC):
     @abstractmethod
     def fit(self, datamodule: EmbeddingDataModule) -> ConceptModel: ...
 
-    def validate(self, datamodule: EmbeddingDataModule) -> EvaluationMetrics:
-        datamodule.setup(stage="validate")
+    def evaluate(
+        self, datamodule: EmbeddingDataModule, split: Literal["val", "test"] = "val"
+    ) -> EvaluationMetrics:
+        stage = "validate" if split == "val" else "test"
+        datamodule.setup(stage=stage)
+        dataloader = (
+            datamodule.val_dataloader()
+            if split == "val"
+            else datamodule.test_dataloader()
+        )
         correct = 0
         total = 0
-        for X_batch, y_batch in datamodule.val_dataloader():
+        for X_batch, y_batch in tqdm(dataloader, desc=f"Evaluating on {split} set"):
             logits = self.predict_class_logits(X_batch)
             correct += torch.eq(logits.argmax(dim=1), y_batch).sum().item()
             total += len(y_batch)

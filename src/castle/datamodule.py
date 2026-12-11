@@ -1,4 +1,3 @@
-import random
 from pathlib import Path
 import h5py
 import torch
@@ -7,19 +6,11 @@ from torch.utils.data import DataLoader, Dataset
 import lightning as L
 
 
-def _seed_worker(_worker_id: int) -> None:
-    """Seed worker RNGs from the DataLoader generator."""
-    worker_seed = torch.initial_seed() % 2**32
-    random.seed(worker_seed)
-    np.random.seed(worker_seed)
-
-
 def _dataloader(
     dataset: Dataset,
     *,
     batch_size: int,
     shuffle: bool,
-    num_workers: int,
     seed: int,
 ) -> DataLoader:
     generator = torch.Generator()
@@ -28,9 +19,7 @@ def _dataloader(
         dataset,
         batch_size=batch_size,
         shuffle=shuffle,
-        num_workers=num_workers,
         generator=generator,
-        worker_init_fn=_seed_worker,
     )
 
 
@@ -41,9 +30,9 @@ class EmbeddingDataset(Dataset):
         with h5py.File(self.path, "r") as f:
             self.num_embeddings = int(f["embeddings"].shape[0])
             self.embed_dim = int(f["embeddings"].shape[1])
+            self.num_classes = int(f.attrs["num_classes"])
 
     def _get_file(self) -> h5py.File:
-        # Re-open per process so DataLoader workers each have their own handle.
         if self._file is None:
             self._file = h5py.File(self.path, "r")
         return self._file
@@ -51,10 +40,10 @@ class EmbeddingDataset(Dataset):
     def __len__(self) -> int:
         return self.num_embeddings
 
-    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+    def __getitem__(self, idx: int | slice) -> tuple[torch.Tensor, torch.Tensor]:
         f = self._get_file()
         x = torch.from_numpy(np.asarray(f["embeddings"][idx], dtype=np.float32))
-        y = torch.tensor(int(f["labels"][idx]), dtype=torch.long)
+        y = torch.from_numpy(np.asarray(f["labels"][idx], dtype=np.int64))
         return x, y
 
     def __getstate__(self):
@@ -69,14 +58,12 @@ class EmbeddingDataModule(L.LightningDataModule):
         root_dir: Path,
         batch_size: int = 64,
         device: str = "cpu",
-        num_workers: int = 0,
         seed: int = 0,
     ):
         super().__init__()
         self.root_dir = Path(root_dir)
         self.batch_size = batch_size
         self.device = device
-        self.num_workers = num_workers
         self.seed = seed
 
         self.embed_dim: int | None = None
@@ -97,7 +84,11 @@ class EmbeddingDataModule(L.LightningDataModule):
 
         if stage in (None, "fit"):
             self._train_ds = EmbeddingDataset(train_path)
+            self.num_classes = self._train_ds.num_classes
+        if stage in (None, "fit", "validate"):
             self._val_ds = EmbeddingDataset(val_path)
+            if stage == "validate":
+                self.num_classes = self._val_ds.num_classes
         if stage in (None, "test", "predict"):
             self._test_ds = EmbeddingDataset(test_path)
 
@@ -107,7 +98,6 @@ class EmbeddingDataModule(L.LightningDataModule):
             self._train_ds,
             batch_size=self.batch_size,
             shuffle=True,
-            num_workers=self.num_workers,
             seed=self.seed,
         )
 
@@ -117,7 +107,6 @@ class EmbeddingDataModule(L.LightningDataModule):
             self._val_ds,
             batch_size=self.batch_size,
             shuffle=False,
-            num_workers=self.num_workers,
             seed=self.seed,
         )
 
@@ -127,6 +116,5 @@ class EmbeddingDataModule(L.LightningDataModule):
             self._test_ds,
             batch_size=self.batch_size,
             shuffle=False,
-            num_workers=self.num_workers,
             seed=self.seed,
         )

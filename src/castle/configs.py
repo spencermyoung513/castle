@@ -34,9 +34,7 @@ class TrainConfig(BaseModel):
     seed: int = 1998
     num_trials: int = 1
     device: Literal["cpu", "cuda", "mps"] = "cpu"
-    precision: Literal["16", "32"] = "32"
     batch_size: int = 1
-    num_workers: int = 0
 
     @model_validator(mode="after")
     def validate_concepts_path(self):

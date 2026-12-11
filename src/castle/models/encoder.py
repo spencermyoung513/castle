@@ -35,22 +35,15 @@ class VLMEncoder:
 
     def __init__(
         self,
-        model_name: SupportedEncoder = SupportedEncoder.SIGLIP2_BASE_PATCH16_224,
+        model_name: SupportedEncoder,
         device: str = "cpu",
     ):
         """Initialize a `VLMEncoder`.
 
         Args:
-            model_name: Identifier for the model. Must be one of the allowlisted
-                encoders. Defaults to `SupportedEncoder.SIGLIP2_BASE_PATCH16_224`.
+            model_name: Identifier for the model. Must be one of the allowlisted.
             device: Accelerator to use for the model. Defaults to "cpu".
         """
-        if model_name not in SUPPORTED_ENCODERS:
-            supported = ", ".join(sorted(SUPPORTED_ENCODERS))
-            raise ValueError(
-                f"Unsupported encoder {model_name!r}. Supported: {supported}"
-            )
-
         self.model_name = model_name
         self.spec = SUPPORTED_ENCODERS[model_name]
         self.backend = self.spec["backend"]

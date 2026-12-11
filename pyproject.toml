@@ -33,6 +33,7 @@ build-backend = "hatchling.build"
 [project.scripts]
 train = "castle.train:main"
 evaluate = "castle.evaluate:main"
+embed = "castle.embed_dataset:main"
 
 
 [tool.ruff.lint]
