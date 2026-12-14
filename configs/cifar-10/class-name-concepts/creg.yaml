@@ -11,7 +11,6 @@ encoder: google/siglip2-base-patch16-224
 method:
   name: creg
   hparams:
-    num_epochs: 20
     lr: 0.01
     lmbda: 0.001
     gamma: 10
