@@ -1,15 +1,17 @@
-run_name: pcbm-warmup
+run_name: baseline
 dataset:
   name: cifar-10
   root_dir: data/cifar-10
   in_memory: true
-concepts_path: data/cifar-10/concepts-lf-cbm.txt
+concepts:
+  name: class-name-concepts
+  path: data/cifar-10/class-names.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: pcbm
   hparams:
     alpha: 1.0e-5
     l1_ratio: 0.99
-num_trials: 1
+num_trials: 3
 device: mps
 batch_size: 256

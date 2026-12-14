@@ -8,6 +8,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
+from castle.metrics import weight_alignment
 from castle.models.base import ConceptModel, log_classification_metrics
 
 
@@ -73,10 +74,7 @@ class CregHead(L.LightningModule):
 
     @torch.no_grad()
     def concept_alignment(self) -> float:
-        weight_norm = self.linear.weight.norm()
-        if weight_norm == 0:
-            return 0.0
-        return (self.project_weights_to_concept_subspace().norm() / weight_norm).item()
+        return weight_alignment(self.linear.weight, self.concept_basis)
 
     def on_train_epoch_end(self) -> None:
         if self.logger is not None:

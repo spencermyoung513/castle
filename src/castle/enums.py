@@ -13,6 +13,7 @@ class SupportedEncoder(Enum):
 
 
 class SupportedConceptModel(Enum):
+    LINEAR = "linear"
     PCBM = "pcbm"
     PCBM_H = "pcbm-h"
     CREG = "creg"

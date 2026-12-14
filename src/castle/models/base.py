@@ -13,7 +13,7 @@ from castle.metrics import EvaluationMetrics
 
 
 class ConceptModel(ABC):
-    def __init__(self, seed: int, concept_embeddings: torch.Tensor, device: str):
+    def __init__(self, seed: int, concept_embeddings: torch.Tensor | None, device: str):
         self.seed = seed
         self.concept_embeddings = concept_embeddings
         self.device = device

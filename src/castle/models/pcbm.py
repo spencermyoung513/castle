@@ -3,19 +3,19 @@ from typing import Self
 
 import joblib
 import lightning as L
-import numpy as np
 import torch
 from lightning.pytorch.loggers import Logger
 from sklearn.linear_model import SGDClassifier
-from sklearn.metrics import log_loss
 from torch import nn
 from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
+from castle.metrics import concept_basis, weight_alignment
 from castle.models.base import ConceptModel, log_classification_metrics
+from castle.models.linear import SGDModel
 
 
-class PostHocConceptBottleneckModel(ConceptModel):
+class PostHocConceptBottleneckModel(SGDModel):
     def __init__(
         self,
         seed: int,
@@ -90,52 +90,8 @@ class PostHocConceptBottleneckModel(ConceptModel):
     def save(self, path: Path):
         joblib.dump(self._checkpoint(), path)
 
-    @torch.inference_mode()
-    def fit(
-        self, datamodule: EmbeddingDataModule, *, logger: Logger | None = None
-    ) -> Self:
-        datamodule.setup(stage="fit")
-        assert datamodule._train_ds is not None
-        C, y = [], []
-        for X_batch, y_batch in datamodule.train_dataloader():
-            C.append(torch.matmul(X_batch.to(self.device), self.concept_embeddings.T))
-            y.append(y_batch)
-        C = torch.cat(C, dim=0).cpu().numpy()
-        y = torch.cat(y, dim=0).cpu().numpy()
-        self.classifier.fit(C, y)
-        if logger is not None:
-            loss, correct = self._score_concepts(C, y)
-            val = self.evaluate(datamodule, split="val")
-            logger.log_metrics(
-                {
-                    "train/ce-loss": loss / len(y),
-                    "train/acc": correct / len(y),
-                    "train/concept-alignment": self.concept_alignment,
-                    "val/ce-loss": val.ce_loss,
-                    "val/acc": val.accuracy,
-                }
-            )
-        return self
-
-    def _score_concepts(self, C: np.ndarray, y: np.ndarray) -> tuple[float, int]:
-        probabilities = self.classifier.predict_proba(C)
-        loss = log_loss(
-            y, probabilities, labels=self.classifier.classes_, normalize=False
-        )
-        correct = int(np.count_nonzero(self.classifier.predict(C) == y))
-        return float(loss), correct
-
-    def _score_batch(self, X: torch.Tensor, y: torch.Tensor) -> tuple[float, int]:
-        C = (X.to(self.device) @ self.concept_embeddings.T).cpu().numpy()
-        return self._score_concepts(C, y.cpu().numpy())
-
-    @torch.inference_mode()
-    def predict_class_logits(self, X: torch.Tensor) -> torch.Tensor:
-        C = torch.matmul(X.to(self.device), self.concept_embeddings.T)
-        logits = torch.tensor(self.classifier.decision_function(C.cpu().numpy()))
-        if logits.ndim == 1:
-            return torch.stack((torch.zeros_like(logits), logits), dim=1)
-        return logits
+    def _features(self, X: torch.Tensor) -> torch.Tensor:
+        return X.to(self.device) @ self.concept_embeddings.T
 
     @property
     def concept_alignment(self) -> float | None:
@@ -211,15 +167,7 @@ class _HybridHead(L.LightningModule):
     @torch.no_grad()
     def concept_alignment(self) -> float:
         if self.concept_basis is None:
-            # SVD gives a basis for the span even when concepts are redundant.
-            concepts = self.concept_embeddings.cpu()
-            _, singular_values, Vh = torch.linalg.svd(concepts, full_matrices=False)
-            tolerance = (
-                torch.finfo(concepts.dtype).eps
-                * max(concepts.shape)
-                * singular_values.amax()
-            )
-            self.concept_basis = Vh[singular_values > tolerance].T.to(self.device)
+            self.concept_basis = concept_basis(self.concept_embeddings).to(self.device)
 
         concept_weight = self.concept_weight @ self.concept_embeddings
         if concept_weight.shape[0] == 1:
@@ -227,10 +175,7 @@ class _HybridHead(L.LightningModule):
                 (torch.zeros_like(concept_weight), concept_weight)
             )
         weight = concept_weight + self.residual_classifier.weight
-        weight_norm = weight.norm()
-        if weight_norm == 0:
-            return 0.0
-        return ((weight @ self.concept_basis).norm() / weight_norm).item()
+        return weight_alignment(weight, self.concept_basis)
 
     def on_train_epoch_end(self) -> None:
         if self.logger is not None:

@@ -1,0 +1,16 @@
+run_name: baseline
+dataset:
+  name: cifar-10
+  root_dir: data/cifar-10
+  in_memory: true
+concepts:
+  name: class-name-concepts
+  path: data/cifar-10/class-names.txt
+encoder: google/siglip2-base-patch16-224
+method:
+  name: linear
+  hparams:
+    alpha: 1.0e-4
+num_trials: 3
+device: cpu
+batch_size: 256

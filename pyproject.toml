@@ -23,6 +23,7 @@ dependencies = [
     "transformers>=5.19.0",
     "wandb>=0.31.0",
     "ipympl>=0.10.0",
+    "streamlit>=1.68.0",
 ]
 
 [build-system]
@@ -32,6 +33,8 @@ build-backend = "hatchling.build"
 
 [project.scripts]
 train = "castle.train:main"
+tune = "castle.tune:main"
+viewer = "castle.viewer:main"
 evaluate = "castle.evaluate:main"
 embed = "castle.embed_dataset:main"
 

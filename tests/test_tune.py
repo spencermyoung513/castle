@@ -1,0 +1,96 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+from math import prod
+
+import h5py
+import polars as pl
+import torch
+import yaml
+
+from castle.configs import TrainConfig, TuneConfig
+from castle.results import read_tuning_results
+from castle.train import train
+from castle.tune import _summarize, tune
+
+
+class TuneTests(TestCase):
+    def test_legacy_alignment(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "results.csv"
+            results = pl.DataFrame({"concept_alignment": [0.5, 1.0]})
+            results.write_csv(path)
+            self.assertEqual(
+                read_tuning_results(path)["concept_alignment"].mean(), 0.625
+            )
+            results.with_columns(alignment_squared=pl.lit(True)).write_csv(path)
+            self.assertTrue(read_tuning_results(path).equals(results))
+
+    def test_ranking(self) -> None:
+        results = pl.DataFrame(
+            {
+                "candidate": [1, 2, 3, 4, 5],
+                "seed": [1] * 5,
+                "val_ce": [0.5, 0.3, 0.3, float("nan"), 0.3],
+                "val_acc": [1.0, 0.7, 0.8, 1.0, 0.8],
+                "concept_alignment": [1.0] * 5,
+                "fit_seconds": [1.0] * 5,
+            }
+        )
+        self.assertEqual(_summarize(results, 1)["candidate"].to_list(), [3, 5, 2, 1, 4])
+        self.assertFalse(_summarize(results, 2)["eligible"].any())
+
+    def test_tuning(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = list(Path("configs/cifar-10").glob("*/tune/*.yaml"))
+            self.assertTrue(paths)
+            for path in paths:
+                settings = yaml.safe_load(path.read_text())
+                settings.update(device="cpu", runs_dir=root, num_trials=2)
+                settings["dataset"]["root_dir"] = root
+                for split in ("train", "val", "test"):
+                    with h5py.File(root / f"{split}.hdf5", "w") as handle:
+                        handle.attrs["encoder"] = settings["encoder"]
+                        if split != "test":
+                            handle.attrs["num_classes"] = 3
+                            handle["labels"] = torch.arange(12) % 3
+                            handle["embeddings"] = torch.eye(4).repeat(3, 1)
+                space = settings["method"]["search_space"]
+                self.assertEqual(prod(map(len, space.values())), 18)
+                with self.assertRaises(ValueError):
+                    TuneConfig(
+                        **settings
+                        | {
+                            "method": settings["method"]
+                            | {"search_space": {"invalid": [1]}}
+                        }
+                    )
+                for idx, name in enumerate(space):
+                    space[name] = space[name][: 2 if idx == 0 else 1]
+                if "num_epochs" in settings["method"]["hparams"]:
+                    settings["method"]["hparams"]["num_epochs"] = 1
+                config = TuneConfig(**settings)
+                method = root / "cifar-10" / path.parents[1].name / path.stem
+                output = method / "tune/initial"
+                with patch(
+                    "castle.train._encode_concepts", return_value=torch.eye(4)[:2]
+                ) as encode:
+                    tune(config)
+                    encode.assert_called_once()
+                    results = pl.read_csv(output / "results.csv")
+                    self.assertEqual(results["seed"].to_list(), [1998, 1999] * 2)
+                    results.head(3).write_csv(output / "results.csv")
+                    tune(config, resume=True)
+                    self.assertEqual(pl.read_csv(output / "results.csv").height, 4)
+                    self.assertFalse(list(output.rglob("*.ckpt")))
+                    best = TrainConfig(
+                        **yaml.safe_load((output / "best.yaml").read_text())
+                    )
+                    self.assertEqual((best.seed, best.num_trials), (2000, 5))
+                    best.num_trials = 1
+                    train(best)
+                    trial = method / "train/initial-best" / "trial-1"
+                    self.assertTrue((trial / "metrics.yaml").exists())
+                    self.assertTrue((trial / "model.ckpt").exists())

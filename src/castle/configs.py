@@ -25,10 +25,23 @@ class DatasetConfig(BaseModel):
         return self
 
 
+class ConceptsConfig(BaseModel):
+    name: str
+    path: Path
+
+    @model_validator(mode="after")
+    def validate_concepts(self) -> "ConceptsConfig":
+        if self.name == "none":
+            raise ValueError("none is reserved for runs without concepts")
+        if self.path.suffix != ".txt":
+            raise ValueError("concepts.path must be a .txt file")
+        return self
+
+
 class TrainConfig(BaseModel):
     run_name: str
     dataset: DatasetConfig
-    concepts_path: Path
+    concepts: ConceptsConfig | None = None
     encoder: SupportedEncoder
     method: MethodConfig
     runs_dir: Path = Path("runs")
@@ -39,8 +52,59 @@ class TrainConfig(BaseModel):
     use_wandb: bool = False
 
     @model_validator(mode="after")
-    def validate_concepts_path(self):
-        concepts_path = self.concepts_path
-        if concepts_path.suffix != ".txt":
-            raise ValueError("concepts_path must be a .txt file")
+    def validate_run(self) -> "TrainConfig":
+        if self.concepts is None and self.method.name != SupportedConceptModel.LINEAR:
+            raise ValueError("concepts are required for this method")
+        for name in (self.run_name, self.concept_source):
+            if not name.strip() or name == ".." or Path(name).name != name:
+                raise ValueError(f"Expected a single directory name, got {name!r}")
+        return self
+
+    @property
+    def concept_source(self) -> str:
+        return self.concepts.name if self.concepts else "none"
+
+    def get_run_dir(self, stage: Literal["train", "tune"]) -> Path:
+        return (
+            self.runs_dir
+            / self.dataset.name.value
+            / self.concept_source
+            / self.method.name.value
+            / stage
+            / self.run_name
+        )
+
+
+class TuneMethodConfig(MethodConfig):
+    search_space: dict[str, list[int | float]]
+
+
+class TuneConfig(TrainConfig):
+    method: TuneMethodConfig
+
+    @model_validator(mode="after")
+    def validate_search_space(self) -> "TuneConfig":
+        from inspect import signature
+        from castle.models.registry import MODEL_REGISTRY
+
+        space = self.method.search_space
+        if not space or self.num_trials < 1:
+            raise ValueError("Tuning requires a search space and at least one trial.")
+        for name, values in space.items():
+            if not values or len(values) != len(set(values)):
+                raise ValueError(
+                    f"Expected a nonempty list of unique values for {name}"
+                )
+            if name in self.method.hparams:
+                raise ValueError(f"{name} is both fixed and tuned")
+        try:
+            signature(MODEL_REGISTRY[self.method.name]).bind(
+                seed=self.seed,
+                device=self.device,
+                concept_embeddings=None,
+                **self.method.hparams,
+                **space,
+            )
+        except TypeError as error:
+            raise ValueError(str(error)) from error
         return self
