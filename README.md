@@ -31,6 +31,10 @@ This fits a linear classifier on the image embeddings. You can adjust any needed
 
 Each experiment saves two files: `model.ckpt` and `metrics.yaml` at a location determined by the config's directory tree: `runs/cifar-10/class-name-concepts/linear/train/baseline/trial-<n>/`.
 
+CReg and the residual head of PCBM-H use early stopping during training and tuning. By default, training stops after 20 epochs without a decrease of more than 0.0001 in validation cross-entropy, or after 1,000 epochs. Evaluation and saving use the weights with the lowest validation cross-entropy, even if the improvement was smaller than the threshold.
+
+To override these defaults, set `patience`, `min_delta`, or `num_epochs` under `method.hparams`. Setting `num_epochs` to zero for PCBM-H skips residual training.
+
 ## Run hyperparameter tuning
 
 Some models, like CReg, require hyperparameter tuning. You can do this through our `tune` workflow:
@@ -58,7 +62,26 @@ To explore results while / after a search runs, use our viewing tool:
 uv run sweep-viewer
 ```
 
+## Run experiments
+
+To tune, fit and evaluate every configured method for one setting, use the directory name under `configs/`:
+
+```bash
+uv run python scripts/run_experiments.py cifar-10-1shot --jobs 2
+```
+
+To run 1, 2, 4, 8 and 16 shots in order, followed by the full training set, pick the script for your dataset:
+
+```bash
+uv run python scripts/run_cifar10_experiments.py --jobs 2
+uv run python scripts/run_cifar100_experiments.py --jobs 2
+```
+
+Use `--jobs` or `-j` to limit concurrent searches within each setting (default 1). Add `--dry-run` to preview commands. Each search writes a separate log under `runs/logs/`. If a search fails, the wrapper finishes the current setting and exits before starting the next one.
+
 ## Evaluate on the test set
+
+The experiment scripts pass `--resume-if-exists` and `--evaluate-best` to `uv run tune`. After validation selects the winning configuration for each method, the script evaluates all five final trials and saves `model.test.yaml` beside each checkpoint. With `use_wandb: true`, it also updates `test_acc` and `test_ce` on each trial’s original W&B run if the checkpoint has a `model.wandb` file. Rerunning the script refreshes these results even when training is already complete.
 
 To evaluate checkpoint on the test split of a dataset, try something like:
 
