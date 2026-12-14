@@ -1,4 +1,5 @@
 run_name: baseline
+use_wandb: true
 dataset:
   name: cifar-10
   root_dir: data/cifar-10
