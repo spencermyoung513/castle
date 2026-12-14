@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -63,14 +64,17 @@ class TuneTests(TestCase):
                     )
                 for idx, name in enumerate(space):
                     space[name] = space[name][: 2 if idx == 0 else 1]
-                if "num_epochs" in settings["method"]["hparams"]:
+                if path.stem in {"creg", "pcbm-h"}:
                     settings["method"]["hparams"]["num_epochs"] = 1
                 config = TuneConfig(**settings)
                 method = root / "cifar-10" / path.parents[1].name / path.stem
                 output = method / "tune/initial"
-                with patch(
-                    "castle.train._encode_concepts", return_value=torch.eye(4)[:2]
-                ) as encode:
+                with (
+                    patch(
+                        "castle.train._encode_concepts", return_value=torch.eye(4)[:2]
+                    ) as encode,
+                    patch("castle.train._tracking_run", return_value=nullcontext()),
+                ):
                     tune(config)
                     encode.assert_called_once()
                     results = pl.read_csv(output / "results.csv")
@@ -86,6 +90,28 @@ class TuneTests(TestCase):
                     self.assertEqual((best.seed, best.num_trials), (2000, 5))
                     with self.assertRaises(FileExistsError):
                         train(best)
+                    self.assertFalse(list(method.rglob("model.test.yaml")))
+                    with h5py.File(root / "test.hdf5", "a") as handle:
+                        handle.attrs["num_classes"] = 3
+                        handle["labels"] = torch.arange(12) % 3
+                        handle["embeddings"] = torch.eye(4).repeat(3, 1)
+                    for idx in range(1, 6):
+                        trial = best.get_run_dir("train") / f"trial-{idx}"
+                        (trial / "model.wandb").write_text(f"team/project/{idx}")
+                    with patch("wandb.Api") as api:
+                        tune(config, resume=True, evaluate_best=True)
+                        run = api.return_value.run
+                        self.assertEqual(run.call_count, 5 if config.use_wandb else 0)
+                        if config.use_wandb:
+                            summary = run.return_value.summary
+                            self.assertEqual(summary.update.call_count, 5)
+                    for idx in range(1, 6):
+                        trial = best.get_run_dir("train") / f"trial-{idx}"
+                        metrics = yaml.safe_load(
+                            (trial / "model.test.yaml").read_text()
+                        )
+                        self.assertIn("accuracy", metrics)
+                        self.assertIn("ce_loss", metrics)
                     last = method / "train/initial-best/trial-5/metrics.yaml"
                     last.unlink()
                     with patch("castle.train._fit_trial") as fit:

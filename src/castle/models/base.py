@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Self, Literal
 import lightning as L
 import torch
+from lightning.pytorch.callbacks import EarlyStopping
 from lightning.pytorch.loggers import Logger
 from torch.nn import functional as F
 from tqdm import tqdm
@@ -98,4 +99,64 @@ def log_classification_metrics(
             on_step=False,
             on_epoch=True,
             batch_size=len(y),
+        )
+
+
+class _BestWeights(L.Callback):
+    def __init__(self) -> None:
+        self.loss = float("inf")
+        self.epoch = 0
+        self.weights: dict[str, torch.Tensor] = {}
+
+    def on_validation_end(
+        self, trainer: L.Trainer, pl_module: L.LightningModule
+    ) -> None:
+        loss = trainer.callback_metrics["val/ce-loss"].item()
+        if loss < self.loss:
+            self.loss = loss
+            self.epoch = trainer.current_epoch + 1
+            self.weights = {
+                name: value.detach().clone()
+                for name, value in pl_module.state_dict().items()
+            }
+
+
+def fit_head(
+    head: L.LightningModule,
+    datamodule: EmbeddingDataModule,
+    *,
+    device: torch.device,
+    num_epochs: int,
+    patience: int,
+    min_delta: float,
+    logger: Logger | None,
+) -> None:
+    if patience < 0 or min_delta < 0:
+        raise ValueError("patience and min_delta must be nonnegative.")
+    best = _BestWeights()
+    stopping = EarlyStopping(
+        monitor="val/ce-loss", mode="min", patience=patience, min_delta=min_delta
+    )
+    trainer = L.Trainer(
+        accelerator=device.type,
+        devices=[device.index or 0] if device.type == "cuda" else 1,
+        max_epochs=num_epochs,
+        callbacks=[best, stopping],
+        logger=logger if logger is not None else False,
+        num_sanity_val_steps=0,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+    )
+    trainer.fit(
+        head,
+        train_dataloaders=datamodule.train_dataloader(),
+        val_dataloaders=datamodule.val_dataloader(),
+    )
+    head.trainer = None
+    if not best.weights:
+        raise ValueError("No usable validation loss during training.")
+    head.load_state_dict(best.weights)
+    if logger is not None:
+        logger.log_metrics(
+            {"best_epoch": best.epoch, "optimizer_steps": trainer.global_step}
         )

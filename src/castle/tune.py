@@ -6,6 +6,8 @@ import polars as pl
 import yaml
 
 from castle.configs import TrainConfig, TuneConfig
+from castle.datamodule import EmbeddingDataModule
+from castle.evaluate import evaluate_checkpoint
 from castle.helpers import filter_annoying_outputs
 from castle.results import read_tuning_results
 from castle.train import _fit_trial, _prepare, train
@@ -32,7 +34,9 @@ def _summarize(results: pl.DataFrame, num_trials: int) -> pl.DataFrame:
     )
 
 
-def tune(config: TuneConfig, *, resume: bool = False) -> None:
+def tune(
+    config: TuneConfig, *, resume: bool = False, evaluate_best: bool = False
+) -> None:
     run_dir = config.get_run_dir("tune")
     config_path = run_dir / "config.yaml"
     results_path = run_dir / "results.csv"
@@ -102,11 +106,27 @@ def tune(config: TuneConfig, *, resume: bool = False) -> None:
     print(f"Saved best config to {best_path}")
     train(best, resume=resume, concept_embeddings=embeddings, search=config.run_name)
 
+    if evaluate_best:
+        datamodule = EmbeddingDataModule(
+            root_dir=best.dataset.root_dir,
+            batch_size=best.batch_size,
+            device=best.device,
+            in_memory=best.dataset.in_memory,
+        )
+        for trial in range(1, best.num_trials + 1):
+            ckpt = best.get_run_dir("train") / f"trial-{trial}" / "model.ckpt"
+            evaluate_checkpoint(ckpt, datamodule, best.device, use_wandb=best.use_wandb)
+
 
 def main() -> None:
     filter_annoying_outputs()
     parser = ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument(
+        "--evaluate-best",
+        action="store_true",
+        help="Evaluate each final trial on the test split after model selection.",
+    )
     resume = parser.add_mutually_exclusive_group()
     resume.add_argument("--resume", action="store_true")
     resume.add_argument(
@@ -117,7 +137,7 @@ def main() -> None:
     args = parser.parse_args()
     config = TuneConfig.model_validate(yaml.safe_load(args.config.read_text()))
     existing = args.resume_if_exists and config.get_run_dir("tune").exists()
-    tune(config, resume=args.resume or existing)
+    tune(config, resume=args.resume or existing, evaluate_best=args.evaluate_best)
 
 
 if __name__ == "__main__":

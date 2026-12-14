@@ -11,7 +11,7 @@ from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
 from castle.metrics import concept_basis, weight_alignment
-from castle.models.base import ConceptModel, log_classification_metrics
+from castle.models.base import ConceptModel, fit_head, log_classification_metrics
 from castle.models.linear import SGDModel
 
 
@@ -196,7 +196,9 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         alpha: float,
         l1_ratio: float,
         device: str,
-        num_epochs: int = 20,
+        num_epochs: int = 1000,
+        patience: int = 20,
+        min_delta: float = 0.0001,
         lr: float = 0.01,
         l2_penalty: float = 0.001,
     ):
@@ -208,6 +210,8 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
             device=device,
         )
         self.num_epochs = num_epochs
+        self.patience = patience
+        self.min_delta = min_delta
         self.lr = lr
         self.l2_penalty = l2_penalty
         self._head: _HybridHead | None = None
@@ -231,21 +235,15 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         head = self._init_head()
         device = torch.device(self.device)
         if self.num_epochs > 0:
-            trainer = L.Trainer(
-                accelerator=device.type,
-                devices=[device.index or 0] if device.type == "cuda" else 1,
-                max_epochs=self.num_epochs,
-                logger=logger if logger is not None else False,
-                num_sanity_val_steps=0,
-                enable_checkpointing=False,
-                enable_model_summary=False,
-            )
-            trainer.fit(
+            fit_head(
                 head,
-                train_dataloaders=datamodule.train_dataloader(),
-                val_dataloaders=datamodule.val_dataloader(),
+                datamodule,
+                device=device,
+                num_epochs=self.num_epochs,
+                patience=self.patience,
+                min_delta=self.min_delta,
+                logger=logger,
             )
-            head.trainer = None
         self._head = head.to(device).eval()
         if logger is not None and self.num_epochs == 0:
             train = self.evaluate(datamodule, split="train")
@@ -288,6 +286,8 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         }
         checkpoint["residual_hparams"] = {
             "num_epochs": self.num_epochs,
+            "patience": self.patience,
+            "min_delta": self.min_delta,
             "lr": self.lr,
             "l2_penalty": self.l2_penalty,
         }
@@ -308,6 +308,8 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
         )
         hparams = checkpoint["residual_hparams"]
         model.num_epochs = hparams["num_epochs"]
+        model.patience = hparams.get("patience", model.patience)
+        model.min_delta = hparams.get("min_delta", model.min_delta)
         model.lr = hparams["lr"]
         model.l2_penalty = hparams["l2_penalty"]
         head = model._init_head()

@@ -21,7 +21,7 @@ class LinearTests(TestCase):
             settings = yaml.safe_load(
                 Path("configs/cifar-10/class-name-concepts/linear.yaml").read_text()
             )
-            settings.update(runs_dir=root, num_trials=1, batch_size=4)
+            settings.update(runs_dir=root, num_trials=1, batch_size=4, use_wandb=False)
             settings["dataset"]["root_dir"] = root
             X = torch.eye(3).repeat(8, 1)
             y = torch.arange(len(X)) % 3
@@ -71,8 +71,9 @@ class LinearTests(TestCase):
                         "--dataset-dir",
                         str(root),
                     ]
-                    with patch("sys.argv", args):
+                    with patch("sys.argv", args), patch("wandb.Api") as api:
                         evaluate()
+                        api.assert_not_called()
                     self.assertEqual(yaml.safe_load(test.read_text())["accuracy"], 1.0)
                     (output / "model.wandb").write_text("team/project/id")
                     with (

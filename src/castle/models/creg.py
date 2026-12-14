@@ -9,7 +9,7 @@ from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
 from castle.metrics import weight_alignment
-from castle.models.base import ConceptModel, log_classification_metrics
+from castle.models.base import ConceptModel, fit_head, log_classification_metrics
 
 
 class CregHead(L.LightningModule):
@@ -91,7 +91,9 @@ class ConceptRegularizedModel(ConceptModel):
         concept_embeddings: torch.Tensor,
         *,
         device: str,
-        num_epochs: int = 20,
+        num_epochs: int = 1000,
+        patience: int = 20,
+        min_delta: float = 0.0001,
         lr: float = 0.001,
         lmbda: float = 0.01,
         gamma: float = 1.0,
@@ -107,6 +109,8 @@ class ConceptRegularizedModel(ConceptModel):
         concepts = concept_embeddings.detach().to(device="cpu", dtype=torch.float32)
         super().__init__(seed, concepts, device)
         self.num_epochs = num_epochs
+        self.patience = patience
+        self.min_delta = min_delta
         self.lr = lr
         self.lmbda = lmbda
         self.gamma = gamma
@@ -134,21 +138,15 @@ class ConceptRegularizedModel(ConceptModel):
         assert datamodule.num_classes is not None
         classifier = self._init_head(datamodule.num_classes)
         device = torch.device(self.device)
-        trainer = L.Trainer(
-            accelerator=device.type,
-            devices=[device.index or 0] if device.type == "cuda" else 1,
-            max_epochs=self.num_epochs,
-            logger=logger if logger is not None else False,
-            num_sanity_val_steps=0,
-            enable_checkpointing=False,
-            enable_model_summary=False,
-        )
-        trainer.fit(
+        fit_head(
             classifier,
-            train_dataloaders=datamodule.train_dataloader(),
-            val_dataloaders=datamodule.val_dataloader(),
+            datamodule,
+            device=device,
+            num_epochs=self.num_epochs,
+            patience=self.patience,
+            min_delta=self.min_delta,
+            logger=logger,
         )
-        classifier.trainer = None
         self._classifier = classifier.to(device).eval()
         return self
 
@@ -174,6 +172,8 @@ class ConceptRegularizedModel(ConceptModel):
                 "seed": self.seed,
                 "concept_embeddings": self.concept_embeddings,
                 "num_epochs": self.num_epochs,
+                "patience": self.patience,
+                "min_delta": self.min_delta,
                 "lr": self.lr,
                 "lmbda": self.lmbda,
                 "gamma": self.gamma,
