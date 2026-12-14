@@ -41,3 +41,33 @@ class TestViewer(TestCase):
         fig = heatmap(data, space, "y", "x", "val_acc", 2)
         labels = [text.get_text() for text in fig.axes[0].texts]
         self.assertEqual(labels, ["0.75", "0.25\n(1/2)", "—", "—"])
+
+    def test_single_parameter(self) -> None:
+        space = {"alpha": [0.1, 0.01, 0.001]}
+        results = pl.DataFrame(
+            {
+                "candidate": [1, 1, 3],
+                "seed": [1, 2, 1],
+                **{name: [0.5, 1.0, 0.25] for name in METRICS},
+            }
+        )
+        fig = heatmap(summary(space, results), space, "alpha", None, "val_acc", 2)
+        ax = fig.axes[0]
+        self.assertEqual(ax.get_xlabel(), "alpha")
+        self.assertEqual(len(ax.get_yticks()), 0)
+        labels = [text.get_text() for text in ax.texts]
+        self.assertEqual(labels, ["0.75", "—", "0.25\n(1/2)"])
+
+    def test_heatmap_precision(self) -> None:
+        space = {"x": [1, 2, 3, 4], "y": [0]}
+        data = pl.DataFrame(
+            {
+                "x": space["x"],
+                "y": [0] * 4,
+                "trials": [1] * 4,
+                "val_ce_mean": [0.12345678, 0.000123456, 1.2e-8, 12345.6789],
+            }
+        )
+        fig = heatmap(data, space, "x", "y", "val_ce", 1)
+        labels = [text.get_text() for text in fig.axes[0].texts]
+        self.assertEqual(labels, ["0.123457", "0.000123", "1.2e-08", "12345.68"])

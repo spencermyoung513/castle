@@ -10,13 +10,13 @@ import yaml
 import wandb
 from dotenv import load_dotenv
 from lightning.pytorch.loggers import WandbLogger
+from castle.models.linear import SGDModel
 from castle.helpers import filter_annoying_outputs
 from castle.metrics import EvaluationMetrics
 from castle.configs import TrainConfig
 from castle.datamodule import EmbeddingDataModule
 from castle.enums import SupportedEncoder
 from castle.models.encoder import VLMEncoder
-from castle.models.linear import SGDModel
 from castle.models.registry import MODEL_REGISTRY, save_model
 from argparse import ArgumentParser
 
@@ -37,9 +37,6 @@ def _encode_concepts(
 
 
 def _prepare(config: TrainConfig) -> torch.Tensor | None:
-    if config.use_wandb:
-        load_dotenv()
-
     encoder_name = config.encoder.value
     concept_embeddings = None
     if config.concepts is not None:
@@ -73,6 +70,49 @@ def _prepare(config: TrainConfig) -> torch.Tensor | None:
     return concept_embeddings
 
 
+def _tracking_run(
+    config: TrainConfig,
+    trial_idx: int,
+    run_dir: Path,
+    tuning: bool,
+    search: str | None,
+) -> wandb.Run | nullcontext[None]:
+    if tuning or not config.use_wandb:
+        return nullcontext()
+
+    load_dotenv()
+    seed = config.seed + trial_idx
+    method = config.method.name.value
+    dataset = config.dataset.name.value
+    shots = config.dataset.shots
+    source = config.concept_source
+    stage = "winner" if search else "train"
+    group = run_dir.parent.relative_to(config.runs_dir)
+    hparams = signature(MODEL_REGISTRY[config.method.name]).bind_partial(
+        **config.method.hparams
+    )
+    hparams.apply_defaults()
+    return wandb.init(
+        name=f"{group.parts[0]}-{source}-{method}-{config.run_name}-s{seed}",
+        group=group.as_posix(),
+        job_type=stage,
+        tags=[dataset, f"{shots}shot" if shots else "full", source, method, stage],
+        dir=str(run_dir),
+        config={
+            **config.model_dump(mode="json"),
+            **hparams.arguments,
+            "dataset_settings": config.dataset.model_dump(mode="json"),
+            "dataset": dataset,
+            "shots": shots or 0,
+            "concepts": source,
+            "method": method,
+            "search": search,
+            "seed": seed,
+            "trial": trial_idx + 1,
+        },
+    )
+
+
 def _fit_trial(
     config: TrainConfig,
     concept_embeddings: torch.Tensor | None,
@@ -80,6 +120,7 @@ def _fit_trial(
     run_dir: Path,
     *,
     tuning: bool = False,
+    search: str | None = None,
 ) -> tuple[EvaluationMetrics, float]:
     model_class = MODEL_REGISTRY[config.method.name]
     seed = config.seed + trial_idx
@@ -97,47 +138,43 @@ def _fit_trial(
         device=config.device,
         seed=seed,
         in_memory=config.dataset.in_memory,
+        shots=config.dataset.shots,
     )
 
-    run = nullcontext()
-    if config.use_wandb:
-        hparams = signature(model_class).bind_partial(**config.method.hparams)
-        hparams.apply_defaults()
-        run_config = config.model_dump(mode="json")
-        run_config["method"]["hparams"] = hparams.arguments
-        run_config["seed"] = seed
-        run_config["trial"] = trial_idx + 1
-        run = wandb.init(
-            name=f"{config.run_name}-trial-{trial_idx + 1}",
-            group=(run_dir if tuning else run_dir.parent)
-            .relative_to(config.runs_dir)
-            .as_posix(),
-            config=run_config,
-            dir=str(run_dir),
-        )
-
-    with run as experiment:
+    with _tracking_run(config, trial_idx, run_dir, tuning, search) as experiment:
         logger = WandbLogger(experiment=experiment) if experiment is not None else None
         print(f"Fitting a {config.method.name.value} model...")
         start = perf_counter()
         model.fit(datamodule, logger=logger)
-
         seconds = perf_counter() - start
-        if experiment is not None:
-            experiment.summary["fit-seconds"] = seconds
-            if isinstance(model, SGDModel):
-                experiment.summary["sklearn/n-iter"] = int(model.classifier.n_iter_)
 
         val_metrics = model.evaluate(datamodule, split="val")
+        if experiment is not None:
+            experiment.summary["fit_seconds"] = seconds
+            experiment.summary["val_ce"] = val_metrics.ce_loss
+            experiment.summary["val_acc"] = val_metrics.accuracy
+            if val_metrics.concept_alignment is not None:
+                experiment.summary["concept_alignment"] = val_metrics.concept_alignment
+            if isinstance(model, SGDModel):
+                experiment.summary["sklearn/n-iter"] = int(model.classifier.n_iter_)
         if tuning:
             return val_metrics, seconds
 
         train_metrics = model.evaluate(datamodule, split="train")
+        if experiment is not None:
+            experiment.summary["train_ce"] = train_metrics.ce_loss
+            experiment.summary["train_acc"] = train_metrics.accuracy
         print(f"Validation metrics (Trial {trial_idx + 1}): {val_metrics}")
 
         save_model(model, run_dir / "model.ckpt")
+        reference = run_dir / "model.wandb"
+        if experiment is not None and experiment.url:
+            reference.write_text(experiment.path)
+        else:
+            reference.unlink(missing_ok=True)
         metrics_path = run_dir / "metrics.yaml"
-        metrics_path.write_text(
+        temporary = metrics_path.with_suffix(".tmp")
+        temporary.write_text(
             yaml.safe_dump(
                 {
                     "train": train_metrics.model_dump(),
@@ -147,23 +184,50 @@ def _fit_trial(
             ),
             encoding="utf-8",
         )
+        temporary.replace(metrics_path)
         print(f"Saved model checkpoint to {run_dir / 'model.ckpt'}")
         print(f"Saved final metrics to {metrics_path}")
         return val_metrics, seconds
 
 
-def train(config: TrainConfig) -> None:
+def train(
+    config: TrainConfig,
+    *,
+    resume: bool = False,
+    search: str | None = None,
+    concept_embeddings: torch.Tensor | None = None,
+) -> None:
     output = config.get_run_dir("train")
-    if output.exists():
-        raise FileExistsError(f"Run already exists: {output}. Choose a new run_name.")
-    concept_embeddings = _prepare(config)
-    output.mkdir(parents=True)
-    settings = config.model_dump(mode="json")
-    (output / "config.yaml").write_text(yaml.safe_dump(settings, sort_keys=False))
+    config_path = output / "config.yaml"
+    existing = output.exists()
+    if existing:
+        if not resume:
+            raise FileExistsError(
+                f"Run already exists: {output}. Choose a new run_name."
+            )
+        saved = TrainConfig.model_validate(yaml.safe_load(config_path.read_text()))
+        if saved != config:
+            raise ValueError("Cannot resume with a different training config.")
+
+    pending: dict[int, Path] = {}
     for trial_idx in range(config.num_trials):
         run_dir = output / f"trial-{trial_idx + 1}"
-        run_dir.mkdir()
-        _fit_trial(config, concept_embeddings, trial_idx, run_dir)
+        if (run_dir / "model.ckpt").is_file() and (run_dir / "metrics.yaml").is_file():
+            continue
+        pending[trial_idx] = run_dir
+
+    if not pending:
+        return
+    if concept_embeddings is None:
+        concept_embeddings = _prepare(config)
+    if not existing:
+        output.mkdir(parents=True)
+        settings = config.model_dump(mode="json")
+        config_path.write_text(yaml.safe_dump(settings, sort_keys=False))
+
+    for trial_idx, run_dir in pending.items():
+        run_dir.mkdir(exist_ok=resume)
+        _fit_trial(config, concept_embeddings, trial_idx, run_dir, search=search)
 
 
 def main():

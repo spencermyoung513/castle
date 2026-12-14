@@ -11,6 +11,6 @@ method:
   name: linear
   hparams:
     alpha: 1.0e-4
-num_trials: 3
+num_trials: 1
 device: cpu
 batch_size: 256

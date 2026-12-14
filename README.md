@@ -1,87 +1,100 @@
-# castle
+# CASTLE
 
-## Run directories
+This is the official code for the Concept-ASsisTed LEarning (CASTLE) repository.
 
-Castle derives the output directory from the config and command.
+This README walks through how you can run an experiment in this repository for a given dataset. Throughout, we will use CIFAR-10 as a running example.
 
-```text
-<runs_dir>/<dataset.name>/<concepts.name>/<method.name>/<train|tune>/<run_name>/
+## Prepare the dataset
+
+Before doing anything, we need the data to be downloaded and split into train/val/test splits. For CIFAR10, you can do this with the following command:
+
+```bash
+uv run python scripts/download_and_split_cifar10.py
 ```
 
-For example, a training run with `run_name: baseline` and the following concepts saves to `runs/cifar-10/class-name-concepts/creg/train/baseline/` for CREG on CIFAR-10.
+You can then generate embeddings for this data (which will be used by all classifiers) via:
 
-```yaml
-concepts:
-  name: class-name-concepts
-  path: data/cifar-10/class-names.txt
+```bash
+uv run embed --dataset-dir data/cifar-10
 ```
 
-Each run records its resolved settings in `config.yaml`. Choose a new `run_name` for a fresh run in the same directory, including when changing encoders or hyperparameters. Existing runs are never overwritten by a fresh run.
+This will create three files within `data/cifar-10`: `train.hdf5`, `val.hdf5` and `test.hdf5`.
+The embed script defaults to using SIGLIP as the image encoder. You can change this as needed through `--encoder`.
 
-Training saves final train and validation accuracy and cross-entropy loss to `trial-<n>/metrics.yaml` alongside the model checkpoint. Concept alignment is recorded once under `train`.
-
-## Concept alignment
-
-For classifier weights $W$ and an orthonormal basis $Q$ for the concept span, we report
-
-$$\rho = \frac{\|WQ\|_F^2}{\|W\|_F^2}.$$
-
-This is the fraction of squared weight magnitude in the concept span. A uniformly random $k$-dimensional subspace in $d$ dimensions captures $k/d$ in expectation. Here $k$ is the rank of the concept embeddings. The reported value uses fitted weights, while the theoretical threshold concerns the true weights.
-
-Older runs logged $\sqrt{\rho}$. Square each historical trial before averaging. The tuning viewer and `tune --resume` do this automatically for results without the `alignment_squared` column.
-
-## Linear baseline
-
-Fit scikit-learn's `SGDClassifier` directly on the cached CIFAR-10 image embeddings with
+## Train a baseline model
 
 ```bash
 uv run train --config configs/cifar-10/class-name-concepts/linear.yaml
 ```
 
-The example uses SigLIP2 embeddings, logistic loss and L2 regularization. Set `encoder` to match the cached embeddings and adjust `method.hparams.alpha` to change regularization strength. The optional `concepts` block enables alignment reporting. The classifier still fits directly on image embeddings. Omit `concepts` to skip text encoding and store the run under `none`.
+This fits a linear classifier on the image embeddings. You can adjust any needed hyperparameters through `method.hparams` in the config.
 
-## W&B training logs
+Each experiment saves two files: `model.ckpt` and `metrics.yaml` at a location determined by the config's directory tree: `runs/cifar-10/class-name-concepts/linear/train/baseline/trial-<n>/`.
 
-Set `use_wandb: true` in the training YAML to create one W&B run per trial.
-Set `WANDB_PROJECT` and, if needed, `WANDB_ENTITY` in your environment or `.env`. Authenticate with `wandb login` or set `WANDB_API_KEY`.
+## Run hyperparameter tuning
 
-Use `WANDB_MODE=offline` to store runs locally.
-
-## Hyperparameter tuning
-
-To tune CReg on CIFAR-10, run
+Some models, like CReg, require hyperparameter tuning. You can do this through our `tune` workflow:
 
 ```bash
 uv run tune --config configs/cifar-10/class-name-concepts/tune/creg.yaml
 ```
 
-Put the hparams you want to hold fixed in `method.hparams` and the ones you want to tune in `method.search_space`. For example,
+This script tries every combination indicated in the config's `method.search_space` field (while holding `method.hparams` fixed). The candidate that achieves the lowest validation cross-entropy is judged the winner. In the (almost impossible) case of ties, we look at validation accuracy. The winner gets automatically trained across five fresh seeds, and results will be found in `runs/cifar-10/class-name-concepts/creg/`:
 
-```yaml
-method:
-  name: creg
-  hparams:
-    num_epochs: 20
-    lr: 0.01
-  search_space:
-    lmbda: [0.0001, 0.001, 0.01]
-    gamma: [0.01, 0.1, 1, 10, 100, 1000]
-```
+| Path | Contents |
+| --- | --- |
+| `tune/initial/results.csv` | One row per candidate and seed |
+| `tune/initial/summary.csv` | Ranked candidates with means and standard deviations |
+| `tune/initial/best.yaml` | Training config for the winner |
+| `train/initial-best/trial-<n>/` | Checkpoint and metrics for each final trial |
 
-This trains 18 models per trial. We use the same seeds for each combination of hparams and pick the one with the lowest average validation cross-entropy.
+All run directories include the `config.yaml` that produced their results.
 
-Each fit gets a row in `results.csv`. See `summary.csv` for means and standard deviations across trials. If you interrupt a run, pass `--resume` to pick up where you left off.
+To resume an interrupted search or final training, repeat the tune command with `--resume`. Completed trials are skipped and unfinished trials restart. For a fresh run or a changed config, choose a new `run_name`.
 
-Tuning doesn't save checkpoints. To train with the best hparams on five new seeds, run
+To explore results while / after a search runs, use our viewing tool:
 
 ```bash
-uv run train --config runs/cifar-10/class-name-concepts/creg/tune/initial/best.yaml
+uv run sweep-viewer
 ```
 
-### Viewing sweeps
+## Evaluate on the test set
 
-Run `uv run viewer` from the repository root to explore sweeps under `runs/<dataset>/<concepts>/<method>/tune/<run_name>/`.
-Choose two axes and fix any remaining hparams with the dropdowns. Select
-**Off** under **Compare with** to show a single metric. Click **Refresh** to
-include new trials while tuning. The tables below the heatmaps show the
-selected slice, including standard deviations and individual seeds.
+To evaluate checkpoint on the test split of a dataset, try something like:
+
+```bash
+for ckpt in runs/cifar-10/class-name-concepts/creg/train/initial-best/trial-*/model.ckpt; do
+  uv run evaluate --dataset-dir data/cifar-10 --ckpt "$ckpt"
+done
+```
+
+Each call will write a `model.test.yaml` alongside the checkpoint.
+
+## Run few-shot experiments
+
+Set `dataset.shots` in a run's config to control the number of training examples included per class. Omitting `shots` uses all training data.
+
+Each trial shuffles examples within each class using its seed and takes the first `shots` examples. With the same seed and embeddings, methods see the same examples and smaller samples are subsets of larger ones. Validation and test splits are held constant.
+
+The configs cover 1, 2, 4, 8 and 16 shots for `linear`, `creg`, `pcbm` and `pcbm-h`.
+
+## Track runs with W&B
+
+To enable wandb tracking, add this top-level setting to your training or tuning YAML file.
+
+```yaml
+use_wandb: true
+```
+
+For this to work, you need to specify a wandb project and API key in your .env file:
+
+```dotenv
+WANDB_PROJECT=castle
+WANDB_API_KEY=your-key-here
+```
+
+Note that during hyperparameter tuning runs, we do not log to wandb during the grid search (only the winning configuration's five subsequent trials get logged).
+
+In W&B, filter **Job Type** to `winner` for sweep winners or `train` for standalone, one-off training runs. Select a dataset and shot count (`0` means full data), then group by **Group** to compare seeds.
+
+Add `--wandb` to `uv run evaluate` to update the original online run with `test_acc` and `test_ce`. This requires the `model.wandb` file beside the checkpoint.

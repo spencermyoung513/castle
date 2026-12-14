@@ -8,6 +8,7 @@ import torch
 import yaml
 
 from castle.configs import TrainConfig
+from castle.evaluate import main as evaluate
 from castle.models.linear import LinearModel
 from castle.models.registry import load_model
 from castle.train import train
@@ -61,6 +62,28 @@ class LinearTests(TestCase):
                     else:
                         self.assertIsNone(alignment)
                     self.assertEqual(metrics["val"]["accuracy"], 1.0)
+                    test = output / "model.test.yaml"
+                    self.assertFalse(test.exists())
+                    args = [
+                        "evaluate",
+                        "--ckpt",
+                        str(output / "model.ckpt"),
+                        "--dataset-dir",
+                        str(root),
+                    ]
+                    with patch("sys.argv", args):
+                        evaluate()
+                    self.assertEqual(yaml.safe_load(test.read_text())["accuracy"], 1.0)
+                    (output / "model.wandb").write_text("team/project/id")
+                    with (
+                        patch("sys.argv", args + ["--wandb"]),
+                        patch("wandb.Api") as api,
+                    ):
+                        evaluate()
+                        api.return_value.run.assert_called_once_with("team/project/id")
+                        summary = api.return_value.run.return_value.summary
+                        summary.__setitem__.assert_any_call("test_acc", 1.0)
+                        summary.update.assert_called_once()
 
     def test_alignment_with_redundant_concepts(self) -> None:
         concepts = torch.tensor([[1.0, 0.0], [2.0, 0.0]])

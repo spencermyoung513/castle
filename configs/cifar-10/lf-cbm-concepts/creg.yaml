@@ -14,6 +14,6 @@ method:
     lr: 0.01
     lmbda: 0.001
     gamma: 10
-num_trials: 3
+num_trials: 1
 device: mps
 batch_size: 256

@@ -8,7 +8,7 @@ import yaml
 from castle.configs import TrainConfig, TuneConfig
 from castle.helpers import filter_annoying_outputs
 from castle.results import read_tuning_results
-from castle.train import _fit_trial, _prepare
+from castle.train import _fit_trial, _prepare, train
 
 
 def _summarize(results: pl.DataFrame, num_trials: int) -> pl.DataFrame:
@@ -38,7 +38,8 @@ def tune(config: TuneConfig, *, resume: bool = False) -> None:
     results_path = run_dir / "results.csv"
     settings = config.model_dump(mode="json")
     if resume:
-        if yaml.safe_load(config_path.read_text()) != settings:
+        saved = TuneConfig.model_validate(yaml.safe_load(config_path.read_text()))
+        if saved != config:
             raise ValueError("Cannot resume with a different tuning config.")
     else:
         run_dir.mkdir(parents=True, exist_ok=False)
@@ -85,9 +86,7 @@ def tune(config: TuneConfig, *, resume: bool = False) -> None:
                 }
             )
             temporary = results_path.with_suffix(".tmp")
-            pl.DataFrame(rows, strict=False).with_columns(
-                alignment_squared=pl.lit(True)
-            ).write_csv(temporary)
+            pl.DataFrame(rows, strict=False).write_csv(temporary)
             temporary.replace(results_path)
 
     summary = _summarize(pl.DataFrame(rows, strict=False), config.num_trials)
@@ -101,16 +100,24 @@ def tune(config: TuneConfig, *, resume: bool = False) -> None:
     best_path = run_dir / "best.yaml"
     best_path.write_text(yaml.safe_dump(best.model_dump(mode="json"), sort_keys=False))
     print(f"Saved best config to {best_path}")
+    train(best, resume=resume, concept_embeddings=embeddings, search=config.run_name)
 
 
 def main() -> None:
     filter_annoying_outputs()
     parser = ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--resume", action="store_true")
+    resume = parser.add_mutually_exclusive_group()
+    resume.add_argument("--resume", action="store_true")
+    resume.add_argument(
+        "--resume-if-exists",
+        action="store_true",
+        help="Resume an existing matching search or start a new one.",
+    )
     args = parser.parse_args()
     config = TuneConfig.model_validate(yaml.safe_load(args.config.read_text()))
-    tune(config, resume=args.resume)
+    existing = args.resume_if_exists and config.get_run_dir("tune").exists()
+    tune(config, resume=args.resume or existing)
 
 
 if __name__ == "__main__":

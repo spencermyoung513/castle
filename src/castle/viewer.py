@@ -40,22 +40,34 @@ def summary(space: dict[str, list], results: pl.DataFrame) -> pl.DataFrame:
 
 
 def heatmap(
-    data: pl.DataFrame, space: dict[str, list], x: str, y: str, metric: str, trials: int
+    data: pl.DataFrame,
+    space: dict[str, list],
+    x: str,
+    y: str | None,
+    metric: str,
+    trials: int,
 ) -> Figure:
-    xs, ys = space[x], space[y]
-    cells = {(row[x], row[y]): row for row in data.to_dicts()}
+    xs = space[x]
+    ys = space[y] if y is not None else [None]
+    cells = {
+        (row[x], row[y] if y is not None else None): row for row in data.to_dicts()
+    }
     values = np.array(
         [[cells[a, b][metric + "_mean"] for a in xs] for b in ys], dtype=float
     )
     fig = Figure(
-        figsize=(max(6, len(xs)), max(3, len(ys) * 0.7 + 1)), layout="constrained"
+        figsize=(max(6, len(xs) * 1.1 + 2), max(3, len(ys) * 0.7 + 1)),
+        layout="constrained",
     )
     ax = fig.subplots()
     cmap = "viridis_r" if metric in ("val_ce", "fit_seconds") else "viridis"
     ax.set_facecolor("#eef1f5")
     image = ax.imshow(values, cmap=cmap, aspect="auto")
     ax.set_xticks(range(len(xs)), labels=xs)
-    ax.set_yticks(range(len(ys)), labels=ys)
+    if y is None:
+        ax.set_yticks([])
+    else:
+        ax.set_yticks(range(len(ys)), labels=ys)
     ax.set(xlabel=x, ylabel=y)
     fig.colorbar(image, ax=ax, shrink=0.9)
     for i, b in enumerate(ys):
@@ -64,7 +76,12 @@ def heatmap(
             count = cells[a, b]["trials"]
             label, color = "—", "#566070"
             if np.isfinite(value):
-                label = f"{value:.5g}"
+                places = max(0, 7 - len(f"{value:.0f}"))
+                label = f"{value:z.{places}f}"
+                if places:
+                    label = label.rstrip("0").rstrip(".")
+                if len(label) > 8 or (label == "0" and value != 0):
+                    label = f"{value:.1e}"
                 r, g, blue, _ = image.to_rgba(value)
                 color = (
                     "black" if 0.299 * r + 0.587 * g + 0.114 * blue > 0.5 else "white"
@@ -123,7 +140,11 @@ def view() -> None:
             if name not in (x, y):
                 value = st.selectbox(name, space[name])
                 data = data.filter(pl.col(name) == value)
+    elif space:
+        x = next(iter(space))
+        y = None
 
+    if space:
         left, right = st.columns(2)
         metric = left.selectbox("Metric", list(METRICS), format_func=METRICS.get)
         other = right.selectbox(
@@ -139,8 +160,6 @@ def view() -> None:
             "Cells show trial means. Partial cells include the trial count. A dash indicates missing data."
         )
 
-    st.subheader("Configurations")
-    st.dataframe(data, hide_index=True)
     with st.expander("Individual trials"):
         st.dataframe(
             results.join(data.select("candidate"), on="candidate", how="semi"),

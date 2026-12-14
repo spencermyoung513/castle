@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import Literal
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from castle.enums import SupportedDataset, SupportedEncoder, SupportedConceptModel
 
@@ -14,6 +14,9 @@ class DatasetConfig(BaseModel):
     name: SupportedDataset
     root_dir: Path
     in_memory: bool = False
+    shots: int | None = Field(
+        default=None, gt=0, strict=True, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def validate_embeddings_exist(self):
@@ -65,9 +68,12 @@ class TrainConfig(BaseModel):
         return self.concepts.name if self.concepts else "none"
 
     def get_run_dir(self, stage: Literal["train", "tune"]) -> Path:
+        dataset = self.dataset.name.value
+        if self.dataset.shots is not None:
+            dataset += f"-{self.dataset.shots}shot"
         return (
             self.runs_dir
-            / self.dataset.name.value
+            / dataset
             / self.concept_source
             / self.method.name.value
             / stage

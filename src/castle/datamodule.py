@@ -23,8 +23,35 @@ def _dataloader(
     )
 
 
+def _sample_indices(
+    labels: np.ndarray, num_classes: int, shots: int, seed: int
+) -> np.ndarray:
+    if shots < 1:
+        raise ValueError("shots must be positive")
+
+    rng = np.random.default_rng(seed)
+    indices: list[np.ndarray] = []
+    for label in range(num_classes):
+        rows = np.flatnonzero(labels == label)
+        if len(rows) < shots:
+            raise ValueError(f"Class {label} has {len(rows)} examples, need {shots}")
+        rng.shuffle(rows)
+        indices.append(rows[:shots])
+
+    # HDF5 requires increasing indices for fancy indexing.
+    return np.sort(np.concatenate(indices))
+
+
 class EmbeddingDataset(Dataset):
-    def __init__(self, path: Path, *, in_memory: bool = False):
+    def __init__(
+        self,
+        path: Path,
+        *,
+        in_memory: bool = False,
+        shots: int | None = None,
+        seed: int = 0,
+    ):
+        self._indices: np.ndarray | None = None
         self.path = Path(path)
         self._file: h5py.File | None = None
         self._data: tuple[torch.Tensor, torch.Tensor] | None = None
@@ -32,10 +59,15 @@ class EmbeddingDataset(Dataset):
             self.num_embeddings = int(f["embeddings"].shape[0])
             self.embed_dim = int(f["embeddings"].shape[1])
             self.num_classes = int(f.attrs["num_classes"])
+            rows: slice | np.ndarray = slice(None)
+            if shots is not None:
+                rows = _sample_indices(f["labels"][:], self.num_classes, shots, seed)
+                self.num_embeddings = len(rows)
+                self._indices = rows
             if in_memory:
                 self._data = (
-                    torch.from_numpy(f["embeddings"].astype(np.float32)[:]),
-                    torch.from_numpy(f["labels"].astype(np.int64)[:]),
+                    torch.from_numpy(f["embeddings"].astype(np.float32)[rows]),
+                    torch.from_numpy(f["labels"].astype(np.int64)[rows]),
                 )
 
     def _get_file(self) -> h5py.File:
@@ -50,6 +82,8 @@ class EmbeddingDataset(Dataset):
         if self._data is not None:
             embeddings, labels = self._data
             return embeddings[idx], labels[idx]
+        if self._indices is not None:
+            idx = self._indices[idx]
         f = self._get_file()
         x = torch.from_numpy(np.asarray(f["embeddings"][idx], dtype=np.float32))
         y = torch.from_numpy(np.asarray(f["labels"][idx], dtype=np.int64))
@@ -70,6 +104,7 @@ class EmbeddingDataModule(L.LightningDataModule):
         seed: int = 0,
         *,
         in_memory: bool = False,
+        shots: int | None = None,
     ):
         super().__init__()
         self.root_dir = Path(root_dir)
@@ -77,6 +112,7 @@ class EmbeddingDataModule(L.LightningDataModule):
         self.device = device
         self.seed = seed
         self.in_memory = in_memory
+        self.shots = shots
 
         self.embed_dim: int | None = None
         self.num_classes: int | None = None
@@ -96,7 +132,12 @@ class EmbeddingDataModule(L.LightningDataModule):
 
         if stage in (None, "fit"):
             if self._train_ds is None:
-                self._train_ds = EmbeddingDataset(train_path, in_memory=self.in_memory)
+                self._train_ds = EmbeddingDataset(
+                    train_path,
+                    in_memory=self.in_memory,
+                    shots=self.shots,
+                    seed=self.seed,
+                )
             self.embed_dim = self._train_ds.embed_dim
             self.num_classes = self._train_ds.num_classes
         if stage in (None, "fit", "validate"):

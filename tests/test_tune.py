@@ -2,7 +2,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
-from math import prod
 
 import h5py
 import polars as pl
@@ -16,15 +15,11 @@ from castle.tune import _summarize, tune
 
 
 class TuneTests(TestCase):
-    def test_legacy_alignment(self) -> None:
+    def test_read_tuning_results(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "results.csv"
             results = pl.DataFrame({"concept_alignment": [0.5, 1.0]})
             results.write_csv(path)
-            self.assertEqual(
-                read_tuning_results(path)["concept_alignment"].mean(), 0.625
-            )
-            results.with_columns(alignment_squared=pl.lit(True)).write_csv(path)
             self.assertTrue(read_tuning_results(path).equals(results))
 
     def test_ranking(self) -> None:
@@ -58,7 +53,6 @@ class TuneTests(TestCase):
                             handle["labels"] = torch.arange(12) % 3
                             handle["embeddings"] = torch.eye(4).repeat(3, 1)
                 space = settings["method"]["search_space"]
-                self.assertEqual(prod(map(len, space.values())), 18)
                 with self.assertRaises(ValueError):
                     TuneConfig(
                         **settings
@@ -85,12 +79,19 @@ class TuneTests(TestCase):
                     tune(config, resume=True)
                     self.assertEqual(pl.read_csv(output / "results.csv").height, 4)
                     self.assertFalse(list(output.rglob("*.ckpt")))
+                    self.assertFalse(list(output.rglob("metrics.csv")))
                     best = TrainConfig(
                         **yaml.safe_load((output / "best.yaml").read_text())
                     )
                     self.assertEqual((best.seed, best.num_trials), (2000, 5))
-                    best.num_trials = 1
-                    train(best)
+                    with self.assertRaises(FileExistsError):
+                        train(best)
+                    last = method / "train/initial-best/trial-5/metrics.yaml"
+                    last.unlink()
+                    with patch("castle.train._fit_trial") as fit:
+                        tune(config, resume=True)
+                        fit.assert_called_once()
+                        self.assertEqual(fit.call_args.args[2], 4)
                     trial = method / "train/initial-best" / "trial-1"
                     self.assertTrue((trial / "metrics.yaml").exists())
                     self.assertTrue((trial / "model.ckpt").exists())

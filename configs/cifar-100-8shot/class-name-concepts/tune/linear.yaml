@@ -1,0 +1,18 @@
+run_name: initial
+dataset:
+  name: cifar-100
+  root_dir: data/cifar-100
+  in_memory: true
+  shots: 8
+concepts:
+  name: class-name-concepts
+  path: configs/cifar-100/class-names.txt
+encoder: google/siglip2-base-patch16-224
+method:
+  name: linear
+  hparams: {}
+  search_space:
+    alpha: [0.00001, 0.0001, 0.001, 0.01, 0.1]
+num_trials: 1
+device: mps
+batch_size: 256
