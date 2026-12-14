@@ -141,13 +141,26 @@ def train(config: TrainConfig):
                 experiment.summary["fit-seconds"] = perf_counter() - start
                 if isinstance(model, PostHocConceptBottleneckModel):
                     experiment.summary["sklearn/n-iter"] = int(model.classifier.n_iter_)
-            else:
-                print("Finished fitting. Computing validation metrics...")
-                metrics = model.evaluate(datamodule, split="val")
-                print(f"Validation metrics (Trial {trial_idx + 1}): {metrics}")
+
+            print("Finished fitting. Computing final train and validation metrics...")
+            train_metrics = model.evaluate(datamodule, split="train")
+            val_metrics = model.evaluate(datamodule, split="val")
+            print(f"Validation metrics (Trial {trial_idx + 1}): {val_metrics}")
 
             save_model(model, run_dir / "model.ckpt")
+            metrics_path = run_dir / "metrics.yaml"
+            metrics_path.write_text(
+                yaml.safe_dump(
+                    {
+                        "train": train_metrics.model_dump(),
+                        "val": val_metrics.model_dump(exclude={"concept_alignment"}),
+                    },
+                    sort_keys=False,
+                ),
+                encoding="utf-8",
+            )
             print(f"Saved model checkpoint to {run_dir / 'model.ckpt'}")
+            print(f"Saved final metrics to {metrics_path}")
 
 
 def main():

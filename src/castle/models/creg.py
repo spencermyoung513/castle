@@ -52,8 +52,8 @@ class CregHead(L.LightningModule):
         in_penalty = W_C.square().sum()
         out_penalty = self.gamma * W_C_perp.square().sum()
         objective = loss + self.lmbda * (in_penalty + out_penalty)
+        log_classification_metrics(self, "train", logits, y, loss)
         if self.logger is not None:
-            log_classification_metrics(self, "train", logits, y, loss)
             self.log_dict(
                 {
                     "train/objective": objective,
@@ -148,7 +148,7 @@ class ConceptRegularizedModel(ConceptModel):
         trainer.fit(
             classifier,
             train_dataloaders=datamodule.train_dataloader(),
-            val_dataloaders=datamodule.val_dataloader() if logger is not None else None,
+            val_dataloaders=datamodule.val_dataloader(),
         )
         classifier.trainer = None
         self._classifier = classifier.to(device).eval()

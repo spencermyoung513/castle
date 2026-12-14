@@ -82,12 +82,20 @@ def log_classification_metrics(
     y: torch.Tensor,
     loss: torch.Tensor,
 ) -> None:
-    module.log_dict(
-        {
-            f"{split}/ce-loss": loss,
-            f"{split}/acc": (logits.argmax(dim=1) == y).float().mean(),
-        },
+    module.log(
+        f"{split}/ce-loss",
+        loss,
+        prog_bar=True,
+        logger=module.logger is not None,
         on_step=False,
         on_epoch=True,
         batch_size=len(y),
     )
+    if module.logger is not None:
+        module.log(
+            f"{split}/acc",
+            (logits.argmax(dim=1) == y).float().mean(),
+            on_step=False,
+            on_epoch=True,
+            batch_size=len(y),
+        )

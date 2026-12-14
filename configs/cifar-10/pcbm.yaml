@@ -10,6 +10,6 @@ method:
   hparams:
     alpha: 1.0e-5
     l1_ratio: 0.99
-num_trials: 3
+num_trials: 1
 device: mps
-batch_size: 64
+batch_size: 256

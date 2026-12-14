@@ -1,4 +1,4 @@
-run_name: creg
+run_name: creg-warmup
 dataset:
   name: cifar-10
   root_dir: data/cifar-10

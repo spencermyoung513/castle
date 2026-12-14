@@ -192,8 +192,8 @@ class _HybridHead(L.LightningModule):
         loss = F.cross_entropy(logits, y_batch)
         penalty = self.residual_classifier.weight.square().mean()
         objective = loss + self.l2_penalty * penalty
+        log_classification_metrics(self, "train", logits, y_batch, loss)
         if self.logger is not None:
-            log_classification_metrics(self, "train", logits, y_batch, loss)
             self.log(
                 "train/objective",
                 objective,
@@ -298,9 +298,7 @@ class HybridPostHocConceptBottleneckModel(PostHocConceptBottleneckModel):
             trainer.fit(
                 head,
                 train_dataloaders=datamodule.train_dataloader(),
-                val_dataloaders=datamodule.val_dataloader()
-                if logger is not None
-                else None,
+                val_dataloaders=datamodule.val_dataloader(),
             )
             head.trainer = None
         self._head = head.to(device).eval()
