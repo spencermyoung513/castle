@@ -16,6 +16,7 @@ dependencies = [
     "pillow>=12.3.0",
     "pydantic>=2.14.1",
     "scikit-learn>=1.7.2",
+    "scipy",
     "torch>=2.14.1",
     "torchvision>=0.29.1",
     "tqdm>=4.70.1",
