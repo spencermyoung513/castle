@@ -16,5 +16,5 @@ method:
     lr: 0.01
     l2_penalty: 0.001
 num_trials: 1
-device: mps
+device: cpu
 batch_size: 256

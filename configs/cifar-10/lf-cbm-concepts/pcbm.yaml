@@ -14,5 +14,5 @@ method:
     alpha: 1.0e-5
     l1_ratio: 0.99
 num_trials: 1
-device: mps
+device: cpu
 batch_size: 256

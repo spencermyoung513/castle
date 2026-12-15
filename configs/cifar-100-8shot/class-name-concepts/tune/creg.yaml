@@ -7,7 +7,7 @@ dataset:
   shots: 8
 concepts:
   name: class-name-concepts
-  path: configs/cifar-100/class-names.txt
+  path: data/cifar-100/class-names.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: creg
@@ -17,5 +17,5 @@ method:
     lmbda: [0.0001, 0.001, 0.01]
     gamma: [0.01, 0.1, 1, 2, 4, 10]
 num_trials: 1
-device: mps
+device: cpu
 batch_size: 256

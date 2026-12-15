@@ -7,7 +7,7 @@ dataset:
   shots: 4
 concepts:
   name: class-name-concepts
-  path: configs/cifar-100/class-names.txt
+  path: data/cifar-100/class-names.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: pcbm
@@ -16,5 +16,5 @@ method:
     alpha: [1.0e-7, 1.0e-6, 1.0e-5, 1.0e-4, 0.001, 0.01]
     l1_ratio: [0, 0.5, 0.99]
 num_trials: 1
-device: mps
+device: cpu
 batch_size: 256
