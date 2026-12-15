@@ -8,7 +8,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
-from castle.metrics import weight_alignment
+from castle.metrics import concept_basis, weight_alignment
 from castle.models.base import ConceptModel, fit_head, log_classification_metrics
 
 
@@ -118,11 +118,10 @@ class ConceptRegularizedModel(ConceptModel):
 
     def _init_head(self, num_classes: int) -> CregHead:
         concepts = self.concept_embeddings
-        concept_basis, _ = torch.linalg.qr(concepts.T, mode="reduced")
         return CregHead(
             embed_dim=concepts.shape[1],
             num_classes=num_classes,
-            concept_basis=concept_basis,
+            concept_basis=concept_basis(concepts),
             seed=self.seed,
             lr=self.lr,
             lmbda=self.lmbda,

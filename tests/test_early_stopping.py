@@ -18,8 +18,8 @@ class EarlyStoppingTests(TestCase):
 
         def validate(head: CregHead, batch: tuple[torch.Tensor, torch.Tensor]) -> None:
             weights.append(head.linear.weight.detach().clone())
-            loss = [1.0, 0.95, 1.1, 1.2][head.current_epoch]
-            head.log("val/ce-loss", loss, logger=False)
+            accuracy = [0.5, 0.55, 0.4, 0.3][head.current_epoch]
+            head.log("val/acc", accuracy, logger=False)
 
         for limit, expected in [(10, 3), (2, 2)]:
             with (

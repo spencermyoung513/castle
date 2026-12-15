@@ -1,6 +1,8 @@
 from argparse import ArgumentParser
 from itertools import product
+from math import prod
 from pathlib import Path
+from statistics import mean, stdev
 
 import polars as pl
 import yaml
@@ -28,10 +30,23 @@ def _summarize(results: pl.DataFrame, num_trials: int) -> pl.DataFrame:
             ).alias("eligible"),
         )
         .sort(
-            ["eligible", "val_ce_mean", "val_acc_mean", "candidate"],
-            descending=[True, False, True, False],
+            ["eligible", "val_acc_mean", "val_ce_mean", "candidate"],
+            descending=[True, True, False, False],
         )
     )
+
+
+def _boundaries(space: dict[str, list[int | float]], hparams: dict) -> list[str]:
+    bounds = []
+    for name, values in space.items():
+        if len(values) < 2:
+            continue
+        value = hparams[name]
+        if value == min(values):
+            bounds.append(f"{name}={value} (lower bound)")
+        elif value == max(values):
+            bounds.append(f"{name}={value} (upper bound)")
+    return bounds
 
 
 def tune(
@@ -52,6 +67,7 @@ def tune(
     rows = read_tuning_results(results_path).to_dicts() if results_path.exists() else []
     completed = {(row["candidate"], row["seed"]) for row in rows}
     space = config.method.search_space
+    total = prod(map(len, space.values())) * config.num_trials
     names = sorted(space)
     combinations = product(*(space[name] for name in names))
     prepared = False
@@ -90,8 +106,14 @@ def tune(
                 }
             )
             temporary = results_path.with_suffix(".tmp")
-            pl.DataFrame(rows, strict=False).write_csv(temporary)
+            results = pl.DataFrame(rows, strict=False)
+            results.write_csv(temporary)
             temporary.replace(results_path)
+            ranked = _summarize(results, config.num_trials)
+            progress = f"Sweep | {len(rows)}/{total} tuning trials"
+            if ranked["eligible"][0]:
+                progress += f" | best val accuracy {ranked['val_acc_mean'][0]:.2%}"
+            print(progress, flush=True)
 
     summary = _summarize(pl.DataFrame(rows, strict=False), config.num_trials)
     summary.write_csv(run_dir / "summary.csv")
@@ -104,6 +126,10 @@ def tune(
     best_path = run_dir / "best.yaml"
     best_path.write_text(yaml.safe_dump(best.model_dump(mode="json"), sort_keys=False))
     print(f"Saved best config to {best_path}")
+    bounds = _boundaries(space, best.method.hparams)
+    if bounds:
+        print(f"Sweep | Boundary winner | {', '.join(bounds)}", flush=True)
+    print(f"Sweep | Winner val accuracy {summary['val_acc_mean'][0]:.2%}", flush=True)
     train(best, resume=resume, concept_embeddings=embeddings, search=config.run_name)
 
     if evaluate_best:
@@ -113,9 +139,17 @@ def tune(
             device=best.device,
             in_memory=best.dataset.in_memory,
         )
+        accuracies = []
         for trial in range(1, best.num_trials + 1):
             ckpt = best.get_run_dir("train") / f"trial-{trial}" / "model.ckpt"
-            evaluate_checkpoint(ckpt, datamodule, best.device, use_wandb=best.use_wandb)
+            metrics = evaluate_checkpoint(
+                ckpt, datamodule, best.device, use_wandb=best.use_wandb
+            )
+            accuracies.append(metrics.accuracy)
+        print(
+            f"Sweep | Test accuracy {mean(accuracies):.2%} ± {stdev(accuracies):.2%}",
+            flush=True,
+        )
 
 
 def main() -> None:

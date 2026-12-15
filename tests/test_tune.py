@@ -10,18 +10,33 @@ import torch
 import yaml
 
 from castle.configs import TrainConfig, TuneConfig
+from castle.metrics import fit_temperature
 from castle.results import read_tuning_results
 from castle.train import train
-from castle.tune import _summarize, tune
+from castle.tune import _boundaries, _summarize, tune
 
 
 class TuneTests(TestCase):
+    def test_temperature(self) -> None:
+        logits = torch.tensor([[0.0, 0.5]], dtype=torch.float64).repeat(4, 1)
+        labels = torch.tensor([1, 1, 1, 0])
+        temperature = fit_temperature(logits, labels)
+        self.assertAlmostEqual((logits / temperature).softmax(1)[0, 1].item(), 0.75)
+        self.assertEqual(fit_temperature(torch.zeros_like(logits), labels), 1.0)
+
     def test_read_tuning_results(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "results.csv"
             results = pl.DataFrame({"concept_alignment": [0.5, 1.0]})
             results.write_csv(path)
             self.assertTrue(read_tuning_results(path).equals(results))
+
+    def test_boundaries(self) -> None:
+        space = {"a": [3, 1, 2], "b": [2, 1], "c": [1], "d": [1, 2, 3]}
+        self.assertEqual(
+            _boundaries(space, {"a": 1, "b": 2, "c": 1, "d": 2}),
+            ["a=1 (lower bound)", "b=2 (upper bound)"],
+        )
 
     def test_ranking(self) -> None:
         results = pl.DataFrame(
@@ -34,7 +49,7 @@ class TuneTests(TestCase):
                 "fit_seconds": [1.0] * 5,
             }
         )
-        self.assertEqual(_summarize(results, 1)["candidate"].to_list(), [3, 5, 2, 1, 4])
+        self.assertEqual(_summarize(results, 1)["candidate"].to_list(), [1, 3, 5, 2, 4])
         self.assertFalse(_summarize(results, 2)["eligible"].any())
 
     def test_tuning(self) -> None:
@@ -112,6 +127,8 @@ class TuneTests(TestCase):
                         )
                         self.assertIn("accuracy", metrics)
                         self.assertIn("ce_loss", metrics)
+                        self.assertIn("uncalibrated_ce_loss", metrics)
+                        self.assertGreater(metrics["temperature"], 0)
                     last = method / "train/initial-best/trial-5/metrics.yaml"
                     last.unlink()
                     with patch("castle.train._fit_trial") as fit:

@@ -65,7 +65,8 @@ class SGDModel(ConceptModel):
         logits = torch.tensor(self.classifier.decision_function(features.cpu().numpy()))
         if logits.ndim == 1:
             return torch.stack((torch.zeros_like(logits), logits), dim=1)
-        return logits
+        # SGDClassifier normalizes one-vs-rest sigmoid probabilities across classes.
+        return torch.nn.functional.logsigmoid(logits.double())
 
 
 class LinearModel(SGDModel):

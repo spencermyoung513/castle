@@ -52,7 +52,15 @@ class LinearTests(TestCase):
                     output = run / "trial-1"
                     model = load_model(output / "model.ckpt")
                     self.assertIsInstance(model, LinearModel)
-                    predictions = model.predict_class_logits(X).argmax(dim=1)
+                    logits = model.predict_class_logits(X)
+                    probabilities = model.classifier.predict_proba(X.numpy())
+                    torch.testing.assert_close(
+                        logits.softmax(1),
+                        torch.tensor(probabilities).double(),
+                        rtol=1e-5,
+                        atol=1e-7,
+                    )
+                    predictions = logits.argmax(dim=1)
                     self.assertTrue(torch.equal(predictions, y))
                     metrics = yaml.safe_load((output / "metrics.yaml").read_text())
                     alignment = metrics["train"]["concept_alignment"]

@@ -92,10 +92,11 @@ def log_classification_metrics(
         on_epoch=True,
         batch_size=len(y),
     )
-    if module.logger is not None:
+    if split == "val" or module.logger is not None:
         module.log(
             f"{split}/acc",
             (logits.argmax(dim=1) == y).float().mean(),
+            logger=module.logger is not None,
             on_step=False,
             on_epoch=True,
             batch_size=len(y),
@@ -104,16 +105,16 @@ def log_classification_metrics(
 
 class _BestWeights(L.Callback):
     def __init__(self) -> None:
-        self.loss = float("inf")
+        self.accuracy = -float("inf")
         self.epoch = 0
         self.weights: dict[str, torch.Tensor] = {}
 
     def on_validation_end(
         self, trainer: L.Trainer, pl_module: L.LightningModule
     ) -> None:
-        loss = trainer.callback_metrics["val/ce-loss"].item()
-        if loss < self.loss:
-            self.loss = loss
+        accuracy = trainer.callback_metrics["val/acc"].item()
+        if accuracy > self.accuracy:
+            self.accuracy = accuracy
             self.epoch = trainer.current_epoch + 1
             self.weights = {
                 name: value.detach().clone()
@@ -135,7 +136,7 @@ def fit_head(
         raise ValueError("patience and min_delta must be nonnegative.")
     best = _BestWeights()
     stopping = EarlyStopping(
-        monitor="val/ce-loss", mode="min", patience=patience, min_delta=min_delta
+        monitor="val/acc", mode="max", patience=patience, min_delta=min_delta
     )
     trainer = L.Trainer(
         accelerator=device.type,
@@ -154,7 +155,7 @@ def fit_head(
     )
     head.trainer = None
     if not best.weights:
-        raise ValueError("No usable validation loss during training.")
+        raise ValueError("No usable validation accuracy during training.")
     head.load_state_dict(best.weights)
     if logger is not None:
         logger.log_metrics(

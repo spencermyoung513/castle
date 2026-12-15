@@ -227,6 +227,11 @@ def train(
 
     for trial_idx, run_dir in pending.items():
         run_dir.mkdir(exist_ok=resume)
+        if search:
+            print(
+                f"Sweep | Fitting winner {trial_idx + 1}/{config.num_trials}",
+                flush=True,
+            )
         _fit_trial(config, concept_embeddings, trial_idx, run_dir, search=search)
 
 

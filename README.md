@@ -31,7 +31,7 @@ This fits a linear classifier on the image embeddings. You can adjust any needed
 
 Each experiment saves two files: `model.ckpt` and `metrics.yaml` at a location determined by the config's directory tree: `runs/cifar-10/class-name-concepts/linear/train/baseline/trial-<n>/`.
 
-CReg and the residual head of PCBM-H use early stopping during training and tuning. By default, training stops after 20 epochs without a decrease of more than 0.0001 in validation cross-entropy, or after 1,000 epochs. Evaluation and saving use the weights with the lowest validation cross-entropy, even if the improvement was smaller than the threshold.
+CReg and the residual head of PCBM-H use early stopping during training and tuning. By default, training stops after 20 epochs without an increase of more than 0.0001 in validation accuracy, or after 1,000 epochs. Evaluation and saving use the first weights to achieve the highest validation accuracy, even if the improvement was smaller than the threshold.
 
 To override these defaults, set `patience`, `min_delta`, or `num_epochs` under `method.hparams`. Setting `num_epochs` to zero for PCBM-H skips residual training.
 
@@ -43,7 +43,7 @@ Some models, like CReg, require hyperparameter tuning. You can do this through o
 uv run tune --config configs/cifar-10/class-name-concepts/tune/creg.yaml
 ```
 
-This script tries every combination indicated in the config's `method.search_space` field (while holding `method.hparams` fixed). The candidate that achieves the lowest validation cross-entropy is judged the winner. In the (almost impossible) case of ties, we look at validation accuracy. The winner gets automatically trained across five fresh seeds, and results will be found in `runs/cifar-10/class-name-concepts/creg/`:
+This script tries every combination indicated in the config's `method.search_space` field (while holding `method.hparams` fixed). The candidate with the highest mean validation accuracy wins. Lower mean validation cross-entropy breaks ties. The winner gets automatically trained across five fresh seeds, and results will be found in `runs/cifar-10/class-name-concepts/creg/`:
 
 | Path | Contents |
 | --- | --- |
@@ -62,6 +62,8 @@ To explore results while / after a search runs, use our viewing tool:
 uv run sweep-viewer
 ```
 
+The viewer shows one metric at a time and defaults to validation accuracy.
+
 ## Run experiments
 
 To tune, fit and evaluate every configured method for one setting, use the directory name under `configs/`:
@@ -77,13 +79,15 @@ uv run python scripts/run_cifar10_experiments.py --jobs 2
 uv run python scripts/run_cifar100_experiments.py --jobs 2
 ```
 
-Use `--jobs` or `-j` to limit concurrent searches within each setting (default 1). Add `--dry-run` to preview commands. Each search writes a separate log under `runs/logs/`. If a search fails, the wrapper finishes the current setting and exits before starting the next one.
+Use `--jobs` or `-j` to limit concurrent searches within each setting (default 1). Add `--dry-run` to preview commands. Each search writes a separate log under `runs/logs/`. The terminal shows tuning progress, best validation accuracy, winner trials, test accuracy (mean ± sample standard deviation), and elapsed time. A boundary warning flags winning values at the minimum or maximum of a search range. If a search fails, the wrapper continues through the remaining settings, lists failed configs, and exits with a nonzero status. Repeat the same command to resume.
 
 ## Evaluate on the test set
 
 The experiment scripts pass `--resume-if-exists` and `--evaluate-best` to `uv run tune`. After validation selects the winning configuration for each method, the script evaluates all five final trials and saves `model.test.yaml` beside each checkpoint. With `use_wandb: true`, it also updates `test_acc` and `test_ce` on each trial’s original W&B run if the checkpoint has a `model.wandb` file. Rerunning the script refreshes these results even when training is already complete.
 
-To evaluate checkpoint on the test split of a dataset, try something like:
+For each frozen checkpoint, evaluation fits a single temperature on validation examples by minimizing cross-entropy over temperatures from 0.001 to 1000. Test `ce_loss` and W&B `test_ce` use the calibrated probabilities. The YAML also records `uncalibrated_ce_loss` and `temperature` (W&B `test_ce_uncalibrated` and `temperature`). Training and tuning metrics remain uncalibrated. Temperature scaling leaves predicted classes and concept alignment unchanged.
+
+To evaluate a checkpoint on the test split of a dataset, try something like:
 
 ```bash
 for ckpt in runs/cifar-10/class-name-concepts/creg/train/initial-best/trial-*/model.ckpt; do

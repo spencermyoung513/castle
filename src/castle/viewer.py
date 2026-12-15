@@ -145,17 +145,8 @@ def view() -> None:
         y = None
 
     if space:
-        left, right = st.columns(2)
-        metric = left.selectbox("Metric", list(METRICS), format_func=METRICS.get)
-        other = right.selectbox(
-            "Compare with",
-            ["Off"] + [m for m in METRICS if m != metric],
-            index=1,
-            format_func=lambda m: METRICS.get(m, "Off"),
-        )
-        metrics = [metric, other] if other != "Off" else [metric]
-        for column, name in zip(st.columns(len(metrics)), metrics):
-            column.pyplot(heatmap(data, space, x, y, name, trials))
+        metric = st.selectbox("Metric", list(METRICS), format_func=METRICS.get)
+        st.pyplot(heatmap(data, space, x, y, metric, trials))
         st.caption(
             "Cells show trial means. Partial cells include the trial count. A dash indicates missing data."
         )
