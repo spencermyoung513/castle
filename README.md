@@ -56,6 +56,68 @@ All run directories include the `config.yaml` that produced their results.
 
 To resume an interrupted search or final training, repeat the tune command with `--resume`. Completed trials are skipped and unfinished trials restart. For a fresh run or a changed config, choose a new `run_name`.
 
+### Expanding a grid
+
+Use the same expansion rule across methods by choosing a round limit before tuning.
+
+```bash
+uv run tune --config configs/cifar-100/class-name-concepts/tune/creg.yaml --expand-rounds 2
+uv run python scripts/run_cifar100_experiments.py --expand-rounds 2 --dry-run
+```
+
+After each complete grid, the validation winner determines which axes to expand.
+We divide a winning minimum by its expansion factor or multiply a winning
+maximum by it. The defaults are 2 for `gamma` and 10 for `lmbda`, `alpha`
+and `l2_penalty`. For example, a winning maximum of 10 for `gamma` adds 20,
+while a winning minimum of 0.0001 for `lmbda` adds 0.00001.
+
+To override individual defaults, add a top-level mapping to the tuning YAML.
+Each factor must be finite and greater than 1. Omitted keys retain their defaults.
+
+```yaml
+expansion_factors:
+  gamma: 2
+  lmbda: 10
+```
+
+We skip zero and nonfinite proposals and leave bounded mixing ratios, fixed
+parameters and singleton axes unchanged. We evaluate all new combinations
+with the same tuning seeds, then rank all candidates together. Expansion stops
+when no axis qualifies or the round limit is reached. Only the final winner
+goes through retraining and optional test evaluation.
+
+The flag adds a suffix such as `-expand-2` to the run name. Repeat the same
+flag when resuming. The initial grid is in `config.yaml` and each decision is
+in `expansion.yaml`. Report the candidate counts and number of seeds for
+each method since equal round limits can produce different search budgets.
+Omit the flag for the original fixed grid.
+
+### Reusing trials and matching the CIFAR search budgets
+
+```bash
+uv run python scripts/run_cifar10_experiments.py --matched --expand-rounds 3 --reuse-from initial --reuse-if-present small-lambda --local --cleanup --dry-run
+uv run python scripts/run_cifar100_experiments.py --matched --expand-rounds 3 --reuse-from initial --reuse-if-present small-lambda --local --cleanup --dry-run
+```
+
+Remove `--dry-run` to execute. The preview counts existing, reusable and
+missing trials through the first round requiring new scores. Later rounds
+depend on validation results. Repeat the same command to resume.
+
+Each paired job runs CREG and PCBM-h for the same dataset, shot count and
+concept source. Both start with 24 combinations. Each matched round adds
+one candidate per method by moving all eligible boundary coordinates of
+its validation winner together and holding the others fixed. Both stop
+when either has no eligible boundary or the round limit is reached.
+Linear and PCBM use independent grid expansion. The viewer leaves untested
+combinations blank. A paired search has the additional suffix `-matched`.
+
+The runner imports only requested combinations with matching hyperparameters,
+seed and training settings. It records provenance in `results.csv` under
+`source_run`. Source tuning directories are preserved. `--local` disables
+W&B logging. `--cleanup` removes the named source runs' local winner
+directories after five replacement fits, checkpoint evaluations and metric
+checks. Omit it to retain old checkpoints. Remote W&B runs are unaffected.
+
 To explore results while / after a search runs, use our viewing tool:
 
 ```bash

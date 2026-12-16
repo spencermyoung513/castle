@@ -10,10 +10,10 @@ import torch
 import yaml
 
 from castle.configs import TrainConfig, TuneConfig
-from castle.metrics import fit_temperature
+from castle.metrics import EvaluationMetrics, fit_temperature
 from castle.results import read_tuning_results
 from castle.train import train
-from castle.tune import _boundaries, _summarize, tune
+from castle.tune import _boundaries, _extensions, _summarize, tune
 
 
 class TuneTests(TestCase):
@@ -37,6 +37,60 @@ class TuneTests(TestCase):
             _boundaries(space, {"a": 1, "b": 2, "c": 1, "d": 2}),
             ["a=1 (lower bound)", "b=2 (upper bound)"],
         )
+
+    def test_extensions(self) -> None:
+        space = {
+            "alpha": [0.01, 0.1],
+            "l2_penalty": [1, 2],
+            "l1_ratio": [0.5, 0.99],
+            "gamma": [1, 2, 4],
+            "lmbda": [0.001],
+        }
+        winner = dict(alpha=0.1, l2_penalty=1, l1_ratio=0.99, gamma=2, lmbda=0.001)
+        factors = {"alpha": 5, "l2_penalty": 4, "gamma": 2, "lmbda": 10}
+        self.assertEqual(
+            _extensions(space, winner, factors), {"alpha": 0.5, "l2_penalty": 0.25}
+        )
+
+    def test_expansion_resume(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for split in ("train", "val", "test"):
+                (root / f"{split}.hdf5").touch()
+            path = Path("configs/cifar-100/class-name-concepts/tune/creg.yaml")
+            settings = yaml.safe_load(path.read_text())
+            settings.update(runs_dir=root, expand_rounds=2, num_trials=2)
+            for invalid in [1, 0, -2, float("inf"), float("nan")]:
+                with self.assertRaises(ValueError):
+                    TuneConfig(**settings, expansion_factors={"gamma": invalid})
+            custom = TuneConfig(**settings, expansion_factors={"gamma": 3})
+            self.assertEqual(custom.expansion_factors, {"gamma": 3, "lmbda": 10})
+            settings["dataset"]["root_dir"] = root
+            settings["method"]["search_space"] = {"gamma": [2, 1], "lmbda": [0.1, 1]}
+            config = TuneConfig(**settings)
+            output = config.get_run_dir("tune")
+            metrics = EvaluationMetrics(accuracy=0.8, ce_loss=1, concept_alignment=0.5)
+            with (
+                patch("castle.tune._prepare"),
+                patch("castle.tune._fit_trial", return_value=(metrics, 1)) as fit,
+                patch("castle.tune.train") as train_winner,
+            ):
+                tune(config)
+                self.assertEqual(fit.call_count, 18)
+                train_winner.assert_called_once()
+                history = yaml.safe_load((output / "expansion.yaml").read_text())
+                self.assertEqual(history[0]["added"], {"gamma": 4, "lmbda": 0.01})
+                self.assertEqual(history[1]["stop"], "no expandable boundary")
+                results = output / "results.csv"
+                original = read_tuning_results(results)
+                original.head(15).write_csv(results)
+                fit.reset_mock()
+                tune(config, resume=True)
+                self.assertEqual(fit.call_count, 3)
+                changed = TuneConfig(**settings, expansion_factors={"gamma": 3})
+                with self.assertRaisesRegex(ValueError, "different tuning config"):
+                    tune(changed, resume=True)
+                self.assertTrue(original.equals(read_tuning_results(results)))
 
     def test_ranking(self) -> None:
         results = pl.DataFrame(

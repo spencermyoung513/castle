@@ -19,11 +19,24 @@ METRICS = {
 }
 
 
-def summary(space: dict[str, list], results: pl.DataFrame) -> pl.DataFrame:
+def summary(
+    space: dict[str, list], results: pl.DataFrame, history: list[dict] | None = None
+) -> pl.DataFrame:
     # Match candidate numbering in tune, including trials that haven't started.
     names = sorted(space)
+    axes = {name: list(space[name]) for name in names}
+    candidates = dict.fromkeys(product(*axes.values()))
+    for decision in history or []:
+        if "point" in decision:
+            candidates[tuple(decision["point"][k] for k in names)] = None
+            continue
+        if not decision["added"]:
+            continue
+        for name, value in decision["added"].items():
+            axes[name].append(value)
+        candidates.update(dict.fromkeys(product(*axes.values())))
     grid = pl.DataFrame(
-        list(product(*(space[name] for name in names))),
+        list(candidates),
         schema=names,
         infer_schema_length=None,
         orient="row",
@@ -53,7 +66,8 @@ def heatmap(
         (row[x], row[y] if y is not None else None): row for row in data.to_dicts()
     }
     values = np.array(
-        [[cells[a, b][metric + "_mean"] for a in xs] for b in ys], dtype=float
+        [[cells.get((a, b), {}).get(metric + "_mean") for a in xs] for b in ys],
+        dtype=float,
     )
     fig = Figure(
         figsize=(max(6, len(xs) * 1.1 + 2), max(3, len(ys) * 0.7 + 1)),
@@ -73,7 +87,7 @@ def heatmap(
     for i, b in enumerate(ys):
         for j, a in enumerate(xs):
             value = values[i][j]
-            count = cells[a, b]["trials"]
+            count = cells.get((a, b), {}).get("trials", 0)
             label, color = "—", "#566070"
             if np.isfinite(value):
                 places = max(0, 7 - len(f"{value:.0f}"))
@@ -126,7 +140,11 @@ def view() -> None:
         st.info("Waiting for the first trial. Click Refresh to check again.")
         return
     results = read_tuning_results(path)
-    data = summary(space, results)
+    expansion = run_dir / "expansion.yaml"
+    history = yaml.safe_load(expansion.read_text()) if expansion.exists() else []
+    data = summary(space, results, history)
+    if history:
+        space = {name: sorted(data[name].unique()) for name in space}
     total = data.height * trials
     st.progress(
         results.height / total, text=f"{results.height} of {total} trials completed"

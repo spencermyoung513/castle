@@ -23,14 +23,14 @@ def _command(config: Path) -> list[str]:
     ]
 
 
-def _run_search(config: Path, log_dir: Path) -> bool:
+def _run_search(config: Path, log_dir: Path, extra: list[str]) -> bool:
     label = f"{config.parents[2].name}/{config.parents[1].name}/{config.stem}"
     log = log_dir / (label.replace("/", "-") + ".log")
     print(f"Starting {label}", flush=True)
     with (
         log.open("w", buffering=1) as output,
         subprocess.Popen(
-            _command(config),
+            _command(config) + extra,
             cwd=_ROOT,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -63,15 +63,60 @@ def _configs(dataset: str) -> list[Path]:
 
 
 def run_experiments(
-    dataset: str, jobs: int = 1, dry_run: bool = False, shots: tuple[int, ...] = ()
+    dataset: str,
+    jobs: int = 1,
+    dry_run: bool = False,
+    shots: tuple[int, ...] = (),
+    expand_rounds: int = 0,
+    sources: tuple[str, ...] = (),
+    optional: tuple[str, ...] = (),
+    matched: bool = False,
+    cleanup: bool = False,
+    local: bool = False,
 ) -> None:
+    if expand_rounds < 0:
+        raise ValueError("--expand-rounds must be nonnegative")
+    extra = ["--expand-rounds", str(expand_rounds)] if expand_rounds else []
     groups = [_configs(f"{dataset}-{k}shot") for k in shots] + [_configs(dataset)]
+    for name in sources:
+        extra.extend(["--reuse-from", name])
+    for name in optional:
+        extra.extend(["--reuse-if-present", name])
+    if cleanup:
+        extra.append("--cleanup")
+    if local:
+        extra.append("--local")
+    if matched:
+        groups = [[p for p in group if p.stem != "pcbm-h"] for group in groups]
+
+    def flags(path: Path) -> list[str]:
+        return extra + (["--matched"] if matched and path.stem == "creg" else [])
+
     total = sum(map(len, groups))
-    print(f"Found {total} searches for {dataset} (up to {jobs} at a time)")
+    print(f"Found {total} jobs for {dataset} (up to {jobs} at a time)")
     if dry_run:
+        totals = [0, 0, 0]
         for configs in groups:
             for config in configs:
-                print(shlex.join(_command(config)))
+                print(shlex.join(_command(config) + flags(config)))
+                if sources or optional or matched:
+                    from castle.tune import execute
+
+                    reports = execute(
+                        config,
+                        expand_rounds or None,
+                        list(sources),
+                        list(optional),
+                        local,
+                        "--matched" in flags(config),
+                        True,
+                        cleanup,
+                        True,
+                    )
+                    for report in reports:
+                        totals = [x + y for x, y in zip(totals, report)]
+        if sources or optional or matched:
+            print(f"Completed {totals[0]}, reusable {totals[1]}, pending {totals[2]}")
         return
 
     logs = _ROOT / "runs" / "logs"
@@ -84,7 +129,8 @@ def run_experiments(
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for configs in groups:
             searches = {
-                pool.submit(_run_search, config, log_dir): config for config in configs
+                pool.submit(_run_search, config, log_dir, flags(config)): config
+                for config in configs
             }
             for search in as_completed(searches):
                 config = searches[search]
@@ -125,13 +171,32 @@ def main(dataset: str | None = None, shots: tuple[int, ...] = ()) -> None:
     parser.add_argument(
         "--dry-run", action="store_true", help="Print commands and exit"
     )
+    parser.add_argument(
+        "--expand-rounds", type=int, default=0, help="Maximum rounds of grid expansion"
+    )
+    parser.add_argument("--reuse-from", action="append", default=[])
+    parser.add_argument("--reuse-if-present", action="append", default=[])
+    parser.add_argument("--matched", action="store_true")
+    parser.add_argument("--cleanup", action="store_true")
+    parser.add_argument("--local", action="store_true")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs requires a positive integer")
 
     if dataset is None:
         dataset = args.dataset
-    run_experiments(dataset, args.jobs, args.dry_run, shots)
+    run_experiments(
+        dataset,
+        args.jobs,
+        args.dry_run,
+        shots,
+        args.expand_rounds,
+        tuple(args.reuse_from),
+        tuple(args.reuse_if_present),
+        args.matched,
+        args.cleanup,
+        args.local,
+    )
 
 
 if __name__ == "__main__":

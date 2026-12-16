@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field, model_validator
 
 from castle.enums import SupportedDataset, SupportedEncoder, SupportedConceptModel
@@ -87,16 +87,36 @@ class TuneMethodConfig(MethodConfig):
 
 class TuneConfig(TrainConfig):
     method: TuneMethodConfig
+    matched: bool = False
+    reuse_from: list[str] = Field(default_factory=list)
+    expand_rounds: int = Field(default=0, ge=0)
+    expansion_factors: dict[str, Annotated[float, Field(gt=1, allow_inf_nan=False)]] = (
+        Field(default_factory=dict)
+    )
 
     @model_validator(mode="after")
     def validate_search_space(self) -> "TuneConfig":
         from inspect import signature
         from castle.models.registry import MODEL_REGISTRY
 
+        for name in self.reuse_from:
+            if (
+                not name.strip()
+                or name == ".."
+                or Path(name).name != name
+                or name == self.run_name
+            ):
+                raise ValueError(f"Invalid source run: {name}")
         space = self.method.search_space
         if not space or self.num_trials < 1:
             raise ValueError("Tuning requires a search space and at least one trial.")
+        defaults = {"alpha": 10.0, "l2_penalty": 10.0, "lmbda": 10.0, "gamma": 2.0}
+        for name in self.expansion_factors:
+            if name not in defaults or name not in space:
+                raise ValueError(f"Cannot expand {name} in this search space")
         for name, values in space.items():
+            if name in defaults:
+                self.expansion_factors.setdefault(name, defaults[name])
             if not values or len(values) != len(set(values)):
                 raise ValueError(
                     f"Expected a nonempty list of unique values for {name}"

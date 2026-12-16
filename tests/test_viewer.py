@@ -27,6 +27,21 @@ class TestViewer(TestCase):
                     root / "cifar-10" / source / "creg/tune/initial",
                 )
 
+    def test_expanded_grid(self) -> None:
+        space = {"gamma": [1, 2], "lmbda": [1, 2]}
+        history = [{"added": {"gamma": 20, "lmbda": 0.1}}]
+        results = pl.DataFrame(
+            {
+                "candidate": [3, 5],
+                "seed": [1, 1],
+                **{name: [0.7, 0.9] for name in METRICS},
+            }
+        )
+        data = summary(space, results, history)
+        self.assertEqual(data.height, 9)
+        scored = data.filter(pl.col("trials") > 0).sort("candidate")
+        self.assertEqual(scored.select("gamma", "lmbda").rows(), [(2, 1), (1, 0.1)])
+
     def test_partial_slice(self) -> None:
         space = {"z": [1, 2], "y": [0, 0.5], "x": [10, 20]}
         results = pl.DataFrame(
