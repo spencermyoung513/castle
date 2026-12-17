@@ -1,4 +1,3 @@
-run_name: initial
 use_wandb: true
 dataset:
   name: cifar-100

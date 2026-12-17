@@ -10,6 +10,17 @@ class MethodConfig(BaseModel):
     hparams: dict
 
 
+ShotCount = int | Literal["full"]
+
+
+def parse_shots(value: str) -> ShotCount:
+    if value == "full":
+        return "full"
+    if not value.isdecimal() or int(value) < 1:
+        raise ValueError("Expected a positive shot count or full")
+    return int(value)
+
+
 class DatasetConfig(BaseModel):
     name: SupportedDataset
     root_dir: Path
@@ -86,8 +97,8 @@ class TuneMethodConfig(MethodConfig):
 
 
 class TuneConfig(TrainConfig):
+    run_name: str = "baseline"
     method: TuneMethodConfig
-    matched: bool = False
     reuse_from: list[str] = Field(default_factory=list)
     expand_rounds: int = Field(default=0, ge=0)
     expansion_factors: dict[str, Annotated[float, Field(gt=1, allow_inf_nan=False)]] = (

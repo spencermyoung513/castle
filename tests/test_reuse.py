@@ -9,7 +9,7 @@ from castle.configs import TuneConfig
 from castle.metrics import EvaluationMetrics
 from castle.results import read_tuning_results
 from castle.reuse import remove_previous_winners
-from castle.tune import Search, run_searches, tune
+from castle.tune import Search, execute, run_search, tune
 
 
 class ReuseTests(TestCase):
@@ -26,31 +26,51 @@ class ReuseTests(TestCase):
         settings["dataset"]["root_dir"] = self.root
         return TuneConfig(**(settings | kwargs), runs_dir=self.root)
 
+    @patch("castle.tune.run_search", return_value=(0, 0, 0))
+    def test_run_name(self, run) -> None:
+        config = self.config("linear")
+        self.assertEqual(config.run_name, "baseline")
+        path = self.root / "linear.yaml"
+        config.run_name = "custom"
+        path.write_text(yaml.safe_dump(config.model_dump(mode="json")))
+        for override in (None, "extended"):
+            execute(path, 3, [], [], True, True, False, False, run_name=override)
+            search = run.call_args.args[0]
+            self.assertEqual(search.path.name, override or "custom")
+            self.assertEqual(search.config.expand_rounds, 3)
+
+    @patch("castle.tune.run_search", return_value=(0, 0, 0))
+    def test_shot_override(self, run) -> None:
+        config = self.config("linear")
+        config.dataset.shots = 4
+        path = self.root / "linear.yaml"
+        path.write_text(yaml.safe_dump(config.model_dump(mode="json")))
+        for override, expected in ((None, 4), (2, 2), ("full", None)):
+            execute(path, None, [], [], True, True, False, False, shots=override)
+            search = run.call_args.args[0]
+            self.assertEqual(search.config.dataset.shots, expected)
+            suffix = f"-{expected}shot" if expected else ""
+            self.assertEqual(search.path.parents[3].name, f"cifar-100{suffix}")
+
     @patch("castle.tune.train")
     @patch("castle.tune._prepare")
     @patch("castle.tune._fit_trial")
-    def test_matched(self, fit, prepare, train) -> None:
+    def test_grid_expansion_and_resume(self, fit, prepare, train) -> None:
         def score(*args, **kwargs) -> tuple[EvaluationMetrics, float]:
             return EvaluationMetrics(
                 accuracy=fit.call_count / 100, ce_loss=1, concept_alignment=0.5
             ), 1
 
         fit.side_effect = score
-        configs = [
-            self.config(name, matched=True, expand_rounds=3)
-            for name in ("creg", "pcbm-h")
-        ]
-        run_searches([Search(c, False, False) for c in configs], False, False)
-        self.assertEqual(fit.call_count, 54)
-        self.assertEqual(train.call_count, 2)
-        for config in configs:
-            output = config.get_run_dir("tune")
-            results = read_tuning_results(output / "results.csv")
-            self.assertEqual(results.height, 27)
-            history = yaml.safe_load((output / "expansion.yaml").read_text())
-            self.assertEqual(history[-1]["stop"], "round limit")
-        run_searches([Search(c, True, False) for c in configs], False, False)
-        self.assertEqual(fit.call_count, 54)
+        config = self.config("creg", expand_rounds=1)
+        tune(config)
+        output = config.get_run_dir("tune")
+        results = read_tuning_results(output / "results.csv")
+        self.assertEqual(results.height, 5 * 7)
+        history = yaml.safe_load((output / "expansion.yaml").read_text())
+        self.assertEqual(history[-1]["stop"], "round limit")
+        tune(config, resume=True)
+        self.assertEqual(fit.call_count, 5 * 7)
 
     @patch("castle.tune.train")
     @patch("castle.tune._prepare")
@@ -66,10 +86,10 @@ class ReuseTests(TestCase):
         old.mkdir(parents=True)
         source = initial.get_run_dir("tune")
         (old / "config.yaml").write_text((source / "best.yaml").read_text())
-        config = self.config("linear", run_name="new", reuse_from=["initial"])
+        config = self.config("linear", run_name="new", reuse_from=["baseline"])
         config.method.search_space["alpha"].reverse()
         dry = Search(config, False, True)
-        self.assertEqual(run_searches([dry], False, False), [(0, 5, 0)])
+        self.assertEqual(run_search(dry, False, False), (0, 5, 0))
         self.assertFalse(config.get_run_dir("tune").exists())
         tune(config)
         self.assertEqual(fit.call_count, 5)

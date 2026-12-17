@@ -8,7 +8,7 @@ from statistics import mean, stdev
 import polars as pl
 import yaml
 
-from castle.configs import TrainConfig, TuneConfig
+from castle.configs import ShotCount, TrainConfig, TuneConfig, parse_shots
 from castle.datamodule import EmbeddingDataModule
 from castle.evaluate import evaluate_checkpoint
 from castle.helpers import filter_annoying_outputs
@@ -205,12 +205,7 @@ class Search:
         }
         for name, value in additions.items():
             self.space[name].append(value)
-        if additions and self.config.matched:
-            # One joint step per method keeps the budgets equal even at a corner.
-            point = {k: additions.get(k, winner[k]) for k in self.names}
-            decision["point"] = point
-            self.pending = [tuple(point.values())]
-        elif additions:
+        if additions:
             self.pending = self.grid()
         self.history.append(decision)
         if (
@@ -226,58 +221,37 @@ class Search:
             )
 
 
-def run_searches(
-    searches: list[Search], evaluate_best: bool, cleanup: bool
-) -> list[tuple[int, int, int]]:
-    if cleanup and not (evaluate_best and all(s.config.reuse_from for s in searches)):
+def run_search(
+    search: Search, evaluate_best: bool, cleanup: bool
+) -> tuple[int, int, int]:
+    config = search.config
+    if cleanup and not (evaluate_best and config.reuse_from):
         raise ValueError("Cleanup requires evaluation and explicit source runs")
-    first = searches[0].config
-    if len(searches) != (2 if first.matched else 1):
-        raise ValueError("Matched expansion requires two searches")
-    for search in searches:
-        config = search.config
-        if (
-            config.matched != first.matched
-            or config.dataset != first.dataset
-            or config.concepts != first.concepts
-            or config.encoder != first.encoder
-            or config.expand_rounds != first.expand_rounds
-            or config.num_trials != first.num_trials
-            or config.seed != first.seed
-            or len(search.pending) != len(searches[0].pending)
-        ):
-            raise ValueError(
-                "Matched searches require equal settings and candidate counts"
-            )
 
-    for round_idx in range(first.expand_rounds + 1):
-        for search in searches:
-            search.run_round()
-        if any(search.missing for search in searches) or not first.expand_rounds:
+    for round_idx in range(config.expand_rounds + 1):
+        search.run_round()
+        if search.missing or not config.expand_rounds:
             break
         reason = None
-        if not all(search.additions for search in searches):
+        if not search.additions:
             reason = "no expandable boundary"
-        elif round_idx == first.expand_rounds:
+        elif round_idx == config.expand_rounds:
             reason = "round limit"
-        for search in searches:
-            search.decide(reason)
+        search.decide(reason)
         if reason:
             break
 
-    if not searches[0].dry_run:
-        for search in searches:
-            fit_winner(search, evaluate_best)
+    if not search.dry_run:
+        fit_winner(search, evaluate_best)
         if cleanup:
-            for search in searches:
-                remove_previous_winners(search.config, search.best)
-    return [(len(s.completed), s.imported, s.missing) for s in searches]
+            remove_previous_winners(config, search.best)
+    return len(search.completed), search.imported, search.missing
 
 
 def tune(
     config: TuneConfig, *, resume: bool = False, evaluate_best: bool = False
 ) -> None:
-    run_searches([Search(config, resume, False)], evaluate_best, False)
+    run_search(Search(config, resume, False), evaluate_best, False)
 
 
 def fit_winner(search: Search, evaluate_best: bool) -> None:
@@ -329,53 +303,50 @@ def execute(
     sources: list[str],
     optional: list[str],
     local: bool,
-    matched: bool,
     dry_run: bool,
     cleanup: bool,
     evaluate: bool,
     resume: bool = False,
     resume_if_exists: bool = True,
-) -> list[tuple[int, int, int]]:
-    paths = [path]
-    if matched:
-        if path.stem != "creg":
-            raise ValueError("Use a creg config as the first matched method")
-        paths.append(path.with_name("pcbm-h.yaml"))
-    searches = []
-    for current in paths:
-        settings = yaml.safe_load(current.read_text())
-        if rounds is not None:
-            settings["expand_rounds"] = rounds
-            if rounds:
-                settings["run_name"] += f"-expand-{rounds}"
-        if matched:
-            settings["matched"] = True
-            settings["run_name"] += "-matched"
-        if local:
-            settings["use_wandb"] = False
+    run_name: str | None = None,
+    shots: ShotCount | None = None,
+) -> tuple[int, int, int]:
+    settings = yaml.safe_load(path.read_text())
+    if shots is not None:
+        settings["dataset"]["shots"] = None if shots == "full" else shots
+    if rounds is not None:
+        settings["expand_rounds"] = rounds
+    if run_name is not None:
+        settings["run_name"] = run_name
+    if local:
+        settings["use_wandb"] = False
+    config = TuneConfig.model_validate(settings)
+    directory = config.get_run_dir("tune")
+    if sources or optional:
+        settings["reuse_from"] = sources + [
+            name
+            for name in optional
+            if (directory.with_name(name) / "results.csv").is_file()
+        ]
         config = TuneConfig.model_validate(settings)
-        directory = config.get_run_dir("tune")
-        if sources or optional:
-            settings["reuse_from"] = sources + [
-                name
-                for name in optional
-                if (directory.with_name(name) / "results.csv").is_file()
-            ]
-            config = TuneConfig.model_validate(settings)
-        existing = resume_if_exists and directory.exists()
-        searches.append(Search(config, resume or existing, dry_run))
-    reports = run_searches(searches, evaluate, cleanup)
-    for current, (done, reused, pending) in zip(paths, reports):
-        print(
-            f"Sweep | {current} | completed {done}, reusable {reused}, pending {pending}"
-        )
-    return reports
+    existing = resume_if_exists and directory.exists()
+    search = Search(config, resume or existing, dry_run)
+    done, reused, pending = run_search(search, evaluate, cleanup)
+    print(f"Sweep | {path} | completed {done}, reusable {reused}, pending {pending}")
+    return done, reused, pending
 
 
 def main() -> None:
     filter_annoying_outputs()
-    parser = ArgumentParser()
-    parser.add_argument("--config", type=Path, required=True)
+    parser = ArgumentParser(description="Tune a single model or run a sweep.")
+    parser.add_argument("-j", "--jobs", type=int, default=1, help="Concurrent searches")
+    parser.add_argument(
+        "--shots", type=parse_shots, nargs="+", help="Examples per class or full"
+    )
+    parser.add_argument("--run-name", help="Override the tuning run name")
+    parser.add_argument(
+        "--config", type=Path, required=True, help="Tuning YAML or directory"
+    )
     parser.add_argument(
         "--evaluate-best",
         action="store_true",
@@ -394,9 +365,10 @@ def main() -> None:
     )
     parser.add_argument("--local", action="store_true", help="Disable W&B logging")
     parser.add_argument(
-        "--dry-run", action="store_true", help="Count reused and pending trials"
+        "--dry-run",
+        action="store_true",
+        help="Preview a sweep or count trials for a single search",
     )
-    parser.add_argument("--matched", action="store_true", help="Pair CREG and PCBM-h")
     parser.add_argument("--reuse-if-present", action="append", default=[])
     resume = parser.add_mutually_exclusive_group()
     resume.add_argument("--resume", action="store_true")
@@ -406,18 +378,46 @@ def main() -> None:
         help="Resume an existing matching search or start a new one.",
     )
     args = parser.parse_args()
+    shots = tuple(args.shots or ())
+    if args.jobs < 1:
+        parser.error("--jobs requires a positive integer")
+    if args.expand_rounds is not None and args.expand_rounds < 0:
+        parser.error("--expand-rounds must be nonnegative")
+    if len(set(shots)) != len(shots):
+        parser.error("Specify each shot count only once")
+    if not args.config.is_file() or len(shots) > 1:
+        from castle.sweep import run_sweep
+
+        run_sweep(
+            args.config,
+            jobs=args.jobs,
+            dry_run=args.dry_run,
+            shots=shots,
+            expand_rounds=args.expand_rounds,
+            sources=tuple(args.reuse_from),
+            optional=tuple(args.reuse_if_present),
+            cleanup=args.cleanup,
+            local=args.local,
+            run_name=args.run_name,
+            evaluate=args.evaluate_best,
+            resume=args.resume,
+            resume_if_exists=args.resume_if_exists,
+        )
+        return
+
     execute(
         args.config,
         args.expand_rounds,
         args.reuse_from,
         args.reuse_if_present,
         args.local,
-        args.matched,
         args.dry_run,
         args.cleanup,
         args.evaluate_best,
         args.resume,
         args.resume_if_exists,
+        run_name=args.run_name,
+        shots=shots[0] if shots else None,
     )
 
 

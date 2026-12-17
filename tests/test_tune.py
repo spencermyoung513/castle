@@ -137,7 +137,7 @@ class TuneTests(TestCase):
                     settings["method"]["hparams"]["num_epochs"] = 1
                 config = TuneConfig(**settings)
                 method = root / "cifar-10" / path.parents[1].name / path.stem
-                output = method / "tune/initial"
+                output = method / "tune/baseline"
                 with (
                     patch(
                         "castle.train._encode_concepts", return_value=torch.eye(4)[:2]
@@ -183,12 +183,12 @@ class TuneTests(TestCase):
                         self.assertIn("ce_loss", metrics)
                         self.assertIn("uncalibrated_ce_loss", metrics)
                         self.assertGreater(metrics["temperature"], 0)
-                    last = method / "train/initial-best/trial-5/metrics.yaml"
+                    last = method / "train/baseline-best/trial-5/metrics.yaml"
                     last.unlink()
                     with patch("castle.train._fit_trial") as fit:
                         tune(config, resume=True)
                         fit.assert_called_once()
                         self.assertEqual(fit.call_args.args[2], 4)
-                    trial = method / "train/initial-best" / "trial-1"
+                    trial = method / "train/baseline-best" / "trial-1"
                     self.assertTrue((trial / "metrics.yaml").exists())
                     self.assertTrue((trial / "model.ckpt").exists())

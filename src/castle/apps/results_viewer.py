@@ -20,31 +20,29 @@ METRICS = {
 }
 
 
-def find_results(root: Path) -> dict[str, dict[int, dict[str, Path]]]:
-    results: dict[str, dict[int, dict[str, Path]]] = {}
-    for path in sorted(root.glob("*/*/linear/train/initial-expand-3-best")):
+def find_results(root: Path) -> dict[str, dict[str, dict[int, dict[str, Path]]]]:
+    results: dict[str, dict[str, dict[int, dict[str, Path]]]] = {}
+    for path in sorted(root.glob("*/*/linear/train/*-best")):
         folder = path.parents[2]
+        if not all(
+            (folder / method / "train" / path.name).is_dir() for method in METHODS
+        ):
+            continue
+        run_name = path.name.removesuffix("-best")
+        datasets = results.setdefault(run_name, {})
         dataset, _, shots = re.fullmatch(
             r"(.+?)(-(\d+)shot)?", folder.parent.name
         ).groups()
-        results.setdefault(dataset, {}).setdefault(int(shots or 0), {})[folder.name] = (
-            folder
-        )
+        datasets.setdefault(dataset, {}).setdefault(int(shots or 0), {})[
+            folder.name
+        ] = folder
     return results
 
 
-def search_name(method: str) -> str:
-    return (
-        "initial-expand-3-matched"
-        if method in ("creg", "pcbm-h")
-        else "initial-expand-3"
-    )
-
-
-def read_winners(folder: Path) -> list[dict[str, str]]:
+def read_winners(folder: Path, run_name: str) -> list[dict[str, str]]:
     rows = []
     for method, label in METHODS.items():
-        search = folder / method / "tune" / search_name(method)
+        search = folder / method / "tune" / run_name
         config = yaml.safe_load((search / "config.yaml").read_text())
         best = yaml.safe_load((search / "best.yaml").read_text())
         params = best["method"]["hparams"]
@@ -70,11 +68,11 @@ def read_winners(folder: Path) -> list[dict[str, str]]:
     return rows
 
 
-def read_trials(folder: Path, metric: str) -> pl.DataFrame:
+def read_trials(folder: Path, run_name: str, metric: str) -> pl.DataFrame:
     trials = []
     seeds = set()
     for method, label in METHODS.items():
-        run = folder / method / "train" / f"{search_name(method)}-best"
+        run = folder / method / "train" / f"{run_name}-best"
         config = yaml.safe_load((run / "config.yaml").read_text())
         seeds.add(config["seed"])
         if config["num_trials"] != 5 or len(seeds) != 1:
@@ -158,12 +156,15 @@ def view() -> None:
     st.title("Method comparison")
     runs = find_results(Path("runs"))
     if not runs:
-        st.info("No expanded search winners found in runs/.")
+        st.info("No runs with winners for all methods found in runs/.")
         return
 
+    names = sorted(runs, key=lambda name: (name != "baseline", name))
+    run_name = st.selectbox("Run", names)
+    datasets = runs[run_name]
     left, middle, right, metric_column = st.columns([1, 0.8, 1.3, 1.4])
-    dataset = left.selectbox("Dataset", list(runs), format_func=str.upper)
-    sizes = runs[dataset]
+    dataset = left.selectbox("Dataset", list(datasets), format_func=str.upper)
+    sizes = datasets[dataset]
     shots = middle.selectbox(
         "Shots per class",
         sorted(sizes, key=lambda n: n or float("inf")),
@@ -173,7 +174,7 @@ def view() -> None:
     source = right.selectbox("Concept set", list(sources))
     metric = metric_column.selectbox("Metric", list(METRICS), format_func=METRICS.get)
     try:
-        data = read_trials(sources[source], metric)
+        data = read_trials(sources[source], run_name, metric)
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
         st.warning(f"Cannot compare all 20 trials. {error}")
         return
@@ -182,7 +183,7 @@ def view() -> None:
         st.altair_chart(
             boxplot(data, metric),
             width="stretch",
-            key=f"{dataset}/{shots}/{source}/{metric}",
+            key=f"{run_name}/{dataset}/{shots}/{source}/{metric}",
         )
         st.caption(
             "Each dot is one final seed. Hover for its value. Boxes span the middle 50%, "
@@ -193,7 +194,7 @@ def view() -> None:
             "Each row shows the validation winner used for all five final trials."
         )
         try:
-            st.table(read_winners(sources[source]))
+            st.table(read_winners(sources[source], run_name))
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as error:
             st.warning(f"Cannot load validation winners. {error}")
 
