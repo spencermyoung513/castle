@@ -60,8 +60,26 @@ class EmbeddingDataset(Dataset):
             self.embed_dim = int(f["embeddings"].shape[1])
             self.num_classes = int(f.attrs["num_classes"])
             rows: slice | np.ndarray = slice(None)
+            if shots is None and "source_rows" in f:
+                raise ValueError("This embedding cache only supports few-shot training")
             if shots is not None:
-                rows = _sample_indices(f["labels"][:], self.num_classes, shots, seed)
+                # Sample in the original split before mapping into a partial cache.
+                if "source_rows" in f:
+                    selected = _sample_indices(
+                        f["source_labels"][:], self.num_classes, shots, seed
+                    )
+                    cached = f["source_rows"][:]
+                    rows = np.searchsorted(cached, selected)
+                    if np.any(rows >= len(cached)) or not np.array_equal(
+                        cached[rows], selected
+                    ):
+                        raise ValueError(
+                            f"Missing embeddings for {shots} shots, seed {seed}"
+                        )
+                else:
+                    rows = _sample_indices(
+                        f["labels"][:], self.num_classes, shots, seed
+                    )
                 self.num_embeddings = len(rows)
                 self._indices = rows
             if in_memory:

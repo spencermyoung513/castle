@@ -4,7 +4,7 @@ from unittest import TestCase
 
 import polars as pl
 
-from castle.viewer import METRICS, find_sweeps, heatmap, summary
+from castle.apps.hparam_sweep_viewer import METRICS, find_sweeps, heatmap, summary
 
 
 class TestViewer(TestCase):

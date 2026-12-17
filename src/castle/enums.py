@@ -4,6 +4,8 @@ from enum import Enum
 class SupportedDataset(Enum):
     CIFAR_10 = "cifar-10"
     CIFAR_100 = "cifar-100"
+    CUB_200_2011 = "cub-200-2011"
+    FOOD_101 = "food-101"
 
 
 class SupportedEncoder(Enum):

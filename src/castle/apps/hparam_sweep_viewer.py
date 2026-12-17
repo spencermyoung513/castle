@@ -176,7 +176,7 @@ def view() -> None:
         )
 
 
-def main() -> None:
+def launch(path: str) -> None:
     os.execv(
         sys.executable,
         [
@@ -184,11 +184,15 @@ def main() -> None:
             "-m",
             "streamlit",
             "run",
-            __file__,
+            path,
             "--server.address=localhost",
             "--browser.gatherUsageStats=false",
         ],
     )
+
+
+def main() -> None:
+    launch(__file__)
 
 
 if __name__ == "__main__":

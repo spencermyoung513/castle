@@ -5,6 +5,7 @@ description = "Official code repository for Concept-ASsisTed LEarning (CASTLE)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "altair>=6",
     "h5py>=3.14.0",
     "ipykernel>=7.3.0",
     "ipywidgets>=8.1.9",
@@ -36,7 +37,8 @@ build-backend = "hatchling.build"
 [project.scripts]
 train = "castle.train:main"
 tune = "castle.tune:main"
-sweep-viewer = "castle.viewer:main"
+sweep-viewer = "castle.apps.hparam_sweep_viewer:main"
+results-viewer = "castle.apps.results_viewer:main"
 evaluate = "castle.evaluate:main"
 embed = "castle.embed_dataset:main"
 

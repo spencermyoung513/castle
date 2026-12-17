@@ -21,6 +21,25 @@ class LowShotTests(TestCase):
                 f["embeddings"] = np.arange(60, dtype=np.float32)[:, None]
                 f["labels"] = np.arange(60) % 3
 
+    def test_partial_cache_preserves_seeded_samples(self) -> None:
+        path = self.root / "train.hdf5"
+        expected = EmbeddingDataset(path, shots=4, seed=42)[:]
+        keep = EmbeddingDataset(path, shots=8, seed=42)[:][0].flatten().long().numpy()
+        with h5py.File(path, "a") as f:
+            f["source_rows"] = keep
+            f["source_labels"] = f["labels"][:]
+            for name in ("labels", "embeddings"):
+                values = f[name][keep]
+                del f[name]
+                f[name] = values
+        for in_memory in (True, False):
+            actual = EmbeddingDataset(path, shots=4, seed=42, in_memory=in_memory)[:]
+            torch.testing.assert_close(actual, expected)
+        with self.assertRaises(ValueError):
+            EmbeddingDataset(path)
+        with self.assertRaises(ValueError):
+            EmbeddingDataset(path, shots=16, seed=42)
+
     def test_nested_samples(self) -> None:
         previous: set[int] = set()
         for shots in (1, 2, 4, 8, 16):
