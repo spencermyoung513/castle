@@ -1,0 +1,10 @@
+an airplane
+an automobile
+a bird
+a cat
+a deer
+a dog
+a frog
+a horse
+a ship
+a truck

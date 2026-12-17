@@ -6,7 +6,7 @@ dataset:
   in_memory: true
 concepts:
   name: lf-cbm-important
-  path: concepts/cifar-100-lf-cbm-important.txt
+  path: concepts/cifar-100/lf-cbm-important.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: pcbm

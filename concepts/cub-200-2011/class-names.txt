@@ -1,0 +1,200 @@
+a Black-footed Albatross
+a Laysan Albatross
+a Sooty Albatross
+a Groove-billed Ani
+a Crested Auklet
+a Least Auklet
+a Parakeet Auklet
+a Rhinoceros Auklet
+a Brewer's Blackbird
+a Red-winged Blackbird
+a Rusty Blackbird
+a Yellow-headed Blackbird
+a Bobolink
+an Indigo Bunting
+a Lazuli Bunting
+a Painted Bunting
+a Cardinal
+a Spotted Catbird
+a Gray Catbird
+a Yellow-breasted Chat
+an Eastern Towhee
+a Chuck-will's-widow
+a Brandt's Cormorant
+a Red-faced Cormorant
+a Pelagic Cormorant
+a Bronzed Cowbird
+a Shiny Cowbird
+a Brown Creeper
+an American Crow
+a Fish Crow
+a Black-billed Cuckoo
+a Mangrove Cuckoo
+a Yellow-billed Cuckoo
+a Gray-crowned Rosy-Finch
+a Purple Finch
+a Northern Flicker
+an Acadian Flycatcher
+a Great Crested Flycatcher
+a Least Flycatcher
+an Olive-sided Flycatcher
+a Scissor-tailed Flycatcher
+a Vermilion Flycatcher
+a Yellow-bellied Flycatcher
+a Frigatebird
+a Northern Fulmar
+a Gadwall
+an American Goldfinch
+a European Goldfinch
+a Boat-tailed Grackle
+an Eared Grebe
+a Horned Grebe
+a Pied-billed Grebe
+a Western Grebe
+a Blue Grosbeak
+an Evening Grosbeak
+a Pine Grosbeak
+a Rose-breasted Grosbeak
+a Pigeon Guillemot
+a California Gull
+a Glaucous-winged Gull
+a Heermann's Gull
+a Herring Gull
+an Ivory Gull
+a Ring-billed Gull
+a Slaty-backed Gull
+a Western Gull
+an Anna's Hummingbird
+a Ruby-throated Hummingbird
+a Rufous Hummingbird
+a Green Violetear
+a Long-tailed Jaeger
+a Pomarine Jaeger
+a Blue Jay
+a Florida Jay
+a Green Jay
+a Dark-eyed Junco
+a Tropical Kingbird
+a Gray Kingbird
+a Belted Kingfisher
+a Green Kingfisher
+a Pied Kingfisher
+a Ringed Kingfisher
+a White-breasted Kingfisher
+a Red-legged Kittiwake
+a Horned Lark
+a Pacific Loon
+a Mallard
+a Western Meadowlark
+a Hooded Merganser
+a Red-breasted Merganser
+a Mockingbird
+a Nighthawk
+a Clark's Nutcracker
+a White-breasted Nuthatch
+a Baltimore Oriole
+a Hooded Oriole
+an Orchard Oriole
+a Scott's Oriole
+an Ovenbird
+a Brown Pelican
+a White Pelican
+a Western Wood-Pewee
+a Sayornis
+an American Pipit
+a Whip-poor-will
+a Horned Puffin
+a Common Raven
+a White-necked Raven
+an American Redstart
+a Geococcyx
+a Loggerhead Shrike
+a Great Grey Shrike
+a Baird's Sparrow
+a Black-throated Sparrow
+a Brewer's Sparrow
+a Chipping Sparrow
+a Clay-colored Sparrow
+a House Sparrow
+a Field Sparrow
+a Fox Sparrow
+a Grasshopper Sparrow
+a Harris's Sparrow
+a Henslow's Sparrow
+a LeConte's Sparrow
+a Lincoln's Sparrow
+a Nelson's Sharp-tailed Sparrow
+a Savannah Sparrow
+a Seaside Sparrow
+a Song Sparrow
+a Tree Sparrow
+a Vesper Sparrow
+a White-crowned Sparrow
+a White-throated Sparrow
+a Cape Glossy Starling
+a Bank Swallow
+a Barn Swallow
+a Cliff Swallow
+a Tree Swallow
+a Scarlet Tanager
+a Summer Tanager
+an Arctic Tern
+a Black Tern
+a Caspian Tern
+a Common Tern
+an Elegant Tern
+a Forster's Tern
+a Least Tern
+a Green-tailed Towhee
+a Brown Thrasher
+a Sage Thrasher
+a Black-capped Vireo
+a Blue-headed Vireo
+a Philadelphia Vireo
+a Red-eyed Vireo
+a Warbling Vireo
+a White-eyed Vireo
+a Yellow-throated Vireo
+a Bay-breasted Warbler
+a Black-and-white Warbler
+a Black-throated Blue Warbler
+a Blue-winged Warbler
+a Canada Warbler
+a Cape May Warbler
+a Cerulean Warbler
+a Chestnut-sided Warbler
+a Golden-winged Warbler
+a Hooded Warbler
+a Kentucky Warbler
+a Magnolia Warbler
+a Mourning Warbler
+a Myrtle Warbler
+a Nashville Warbler
+an Orange-crowned Warbler
+a Palm Warbler
+a Pine Warbler
+a Prairie Warbler
+a Prothonotary Warbler
+a Swainson's Warbler
+a Tennessee Warbler
+a Wilson's Warbler
+a Worm-eating Warbler
+a Yellow Warbler
+a Northern Waterthrush
+a Louisiana Waterthrush
+a Bohemian Waxwing
+a Cedar Waxwing
+an American Three-toed Woodpecker
+a Pileated Woodpecker
+a Red-bellied Woodpecker
+a Red-cockaded Woodpecker
+a Red-headed Woodpecker
+a Downy Woodpecker
+a Bewick's Wren
+a Cactus Wren
+a Carolina Wren
+a House Wren
+a Marsh Wren
+a Rock Wren
+a Winter Wren
+a Common Yellowthroat

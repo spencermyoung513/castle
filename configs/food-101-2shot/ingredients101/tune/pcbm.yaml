@@ -7,7 +7,7 @@ dataset:
   shots: 2
 concepts:
   name: ingredients101
-  path: data/food-101/ingredients101.txt
+  path: concepts/food-101/ingredients101.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: pcbm

@@ -7,7 +7,7 @@ dataset:
   shots: 1
 concepts:
   name: class-name-concepts
-  path: data/cub-200-2011/class-names.txt
+  path: concepts/cub-200-2011/class-names.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: pcbm

@@ -1,0 +1,312 @@
+a curved beak
+a dagger-shaped beak
+a hooked beak
+a needle-shaped beak
+a hooked seabird beak
+a spoon-shaped beak
+an all-purpose beak
+a cone-shaped beak
+a specialized beak
+blue wings
+brown wings
+iridescent wings
+purple wings
+rufous wings
+grey wings
+yellow wings
+olive wings
+green wings
+pink wings
+orange wings
+black wings
+white wings
+red wings
+buff wings
+blue upperparts
+brown upperparts
+iridescent upperparts
+purple upperparts
+rufous upperparts
+grey upperparts
+yellow upperparts
+olive upperparts
+green upperparts
+pink upperparts
+orange upperparts
+black upperparts
+white upperparts
+red upperparts
+buff upperparts
+blue underparts
+brown underparts
+iridescent underparts
+purple underparts
+rufous underparts
+grey underparts
+yellow underparts
+olive underparts
+green underparts
+pink underparts
+orange underparts
+black underparts
+white underparts
+red underparts
+buff underparts
+a solid-colored breast
+a spotted breast
+a striped breast
+a multicolored breast
+a blue back
+a brown back
+an iridescent back
+a purple back
+a rufous back
+a grey back
+a yellow back
+an olive back
+a green back
+a pink back
+an orange back
+a black back
+a white back
+a red back
+a buff back
+a forked tail
+a rounded tail
+a notched tail
+a fan-shaped tail
+a pointed tail
+a squared tail
+blue upper tail feathers
+brown upper tail feathers
+iridescent upper tail feathers
+purple upper tail feathers
+rufous upper tail feathers
+grey upper tail feathers
+yellow upper tail feathers
+olive upper tail feathers
+green upper tail feathers
+pink upper tail feathers
+orange upper tail feathers
+black upper tail feathers
+white upper tail feathers
+red upper tail feathers
+buff upper tail feathers
+a spotted head
+a stripe along the cheek
+a crest on the head
+a mask across the eyes
+a distinctive pattern on the head
+a stripe above the eye
+a ring around the eye
+a plain head
+a stripe through the eye
+a striped head
+a cap of contrasting feathers
+a blue breast
+a brown breast
+an iridescent breast
+a purple breast
+a rufous breast
+a grey breast
+a yellow breast
+an olive breast
+a green breast
+a pink breast
+an orange breast
+a black breast
+a white breast
+a red breast
+a buff breast
+a blue throat
+a brown throat
+an iridescent throat
+a purple throat
+a rufous throat
+a grey throat
+a yellow throat
+an olive throat
+a green throat
+a pink throat
+an orange throat
+a black throat
+a white throat
+a red throat
+a buff throat
+blue eyes
+brown eyes
+purple eyes
+rufous eyes
+grey eyes
+yellow eyes
+olive eyes
+green eyes
+pink eyes
+orange eyes
+black eyes
+white eyes
+red eyes
+buff eyes
+a beak about as long as the head
+a beak longer than the head
+a beak shorter than the head
+a blue forehead
+a brown forehead
+an iridescent forehead
+a purple forehead
+a rufous forehead
+a grey forehead
+a yellow forehead
+an olive forehead
+a green forehead
+a pink forehead
+an orange forehead
+a black forehead
+a white forehead
+a red forehead
+a buff forehead
+blue undertail feathers
+brown undertail feathers
+iridescent undertail feathers
+purple undertail feathers
+rufous undertail feathers
+grey undertail feathers
+yellow undertail feathers
+olive undertail feathers
+green undertail feathers
+pink undertail feathers
+orange undertail feathers
+black undertail feathers
+white undertail feathers
+red undertail feathers
+buff undertail feathers
+a blue nape
+a brown nape
+an iridescent nape
+a purple nape
+a rufous nape
+a grey nape
+a yellow nape
+an olive nape
+a green nape
+a pink nape
+an orange nape
+a black nape
+a white nape
+a red nape
+a buff nape
+a blue belly
+a brown belly
+an iridescent belly
+a purple belly
+a rufous belly
+a grey belly
+a yellow belly
+an olive belly
+a green belly
+a pink belly
+an orange belly
+a black belly
+a white belly
+a red belly
+a buff belly
+rounded wings
+pointed wings
+broad wings
+tapered wings
+long wings
+a large bird, 16 to 32 inches long
+a small bird, 5 to 9 inches long
+a very large bird, 32 to 72 inches long
+a medium-sized bird, 9 to 16 inches long
+a very small bird, 3 to 5 inches long
+an upright perching waterbird
+a chicken-like marsh bird
+a long-legged bird
+a duck-shaped bird
+an owl-shaped bird
+a gull-shaped bird
+a hummingbird-shaped bird
+a pigeon-shaped bird
+a bird clinging to a tree trunk
+a hawk-shaped bird
+a sandpiper-shaped bird
+an upland ground bird
+a swallow-shaped bird
+a perching bird
+a solid-colored back
+a spotted back
+a striped back
+a multicolored back
+a solid-colored tail
+a spotted tail
+a striped tail
+a multicolored tail
+a solid-colored belly
+a spotted belly
+a striped belly
+a multicolored belly
+mostly blue plumage
+mostly brown plumage
+mostly iridescent plumage
+mostly purple plumage
+mostly rufous plumage
+mostly grey plumage
+mostly yellow plumage
+mostly olive plumage
+mostly green plumage
+mostly pink plumage
+mostly orange plumage
+mostly black plumage
+mostly white plumage
+mostly red plumage
+mostly buff plumage
+blue legs
+brown legs
+iridescent legs
+purple legs
+rufous legs
+grey legs
+yellow legs
+olive legs
+green legs
+pink legs
+orange legs
+black legs
+white legs
+red legs
+buff legs
+a blue beak
+a brown beak
+an iridescent beak
+a purple beak
+a rufous beak
+a grey beak
+a yellow beak
+an olive beak
+a green beak
+a pink beak
+an orange beak
+a black beak
+a white beak
+a red beak
+a buff beak
+a blue crown
+a brown crown
+an iridescent crown
+a purple crown
+a rufous crown
+a grey crown
+a yellow crown
+an olive crown
+a green crown
+a pink crown
+an orange crown
+a black crown
+a white crown
+a red crown
+a buff crown
+solid-colored wings
+spotted wings
+striped wings
+multicolored wings

@@ -7,7 +7,7 @@ dataset:
   shots: 8
 concepts:
   name: class-name-concepts
-  path: data/cifar-100/class-names.txt
+  path: concepts/cifar-100/class-names.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: creg

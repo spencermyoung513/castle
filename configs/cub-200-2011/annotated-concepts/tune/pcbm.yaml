@@ -6,7 +6,7 @@ dataset:
   in_memory: true
 concepts:
   name: annotated-concepts
-  path: data/cub-200-2011/annotated-concepts.txt
+  path: concepts/cub-200-2011/annotated-concepts.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: pcbm

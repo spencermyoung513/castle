@@ -4,38 +4,7 @@ from shutil import copyfile
 
 from sklearn.model_selection import train_test_split
 from torchvision.datasets import Food101
-from torchvision.datasets.utils import download_url
 from tqdm import tqdm
-
-
-_ANNOTATIONS = (
-    "https://raw.githubusercontent.com/HamzaFarhan/"
-    "Food-Name-Classification-and-Ingredients-Prediction/HEAD/ingredient101/annotations"
-)
-
-
-def _concepts(root: Path) -> list[str]:
-    raw = root / "_raw"
-    for name, checksum in (
-        ("classes.txt", "03ddaaa5597a532ff62ef9ba503d738d"),
-        ("ingredients.txt", "93b42dc67c2157c51a20b7cd2958d15e"),
-    ):
-        download_url(f"{_ANNOTATIONS}/{name}", str(raw), md5=checksum)
-
-    classes = sorted((raw / "classes.txt").read_text().splitlines())
-    recipes = (raw / "ingredients.txt").read_text().splitlines()
-    ingredients = {item.strip() for line in recipes for item in line.split(",")}
-    if (
-        len(classes) != 101
-        or len(recipes) != 101
-        or len(ingredients) != 446
-        or "" in ingredients
-    ):
-        raise ValueError("Unexpected Ingredients101 annotations")
-    names = [name.replace("_", " ") for name in classes]
-    (root / "class-names.txt").write_text("\n".join(names) + "\n")
-    (root / "ingredients101.txt").write_text("\n".join(sorted(ingredients)) + "\n")
-    return classes
 
 
 def main(
@@ -46,18 +15,17 @@ def main(
     root = Path(output_dir)
     raw = root / "_raw"
     raw.mkdir(parents=True, exist_ok=True)
-    classes = _concepts(root)
     Food101._URL = "https://data.vision.ee.ethz.ch/cvl/food-101.tar.gz"
     dataset = Food101(str(raw), download=True)
-    if classes != dataset.classes:
-        raise ValueError("Ingredients101 and Food-101 classes differ")
 
     dataset_dir = raw / "food-101"
 
     def samples(split: str) -> list[Path]:
         metadata = json.loads((dataset_dir / "meta" / f"{split}.json").read_text())
         return [
-            Path(f"{image}.jpg") for name in classes for image in sorted(metadata[name])
+            Path(f"{image}.jpg")
+            for name in dataset.classes
+            for image in sorted(metadata[name])
         ]
 
     full = samples("train")

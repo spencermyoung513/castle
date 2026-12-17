@@ -6,7 +6,7 @@ dataset:
   in_memory: true
 concepts:
   name: lf-cbm-concepts
-  path: data/cub-200-2011/lf-cbm-concepts.txt
+  path: concepts/cub-200-2011/lf-cbm-concepts.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: creg

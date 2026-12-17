@@ -7,7 +7,7 @@ dataset:
   shots: 1
 concepts:
   name: lf-cbm-concepts
-  path: data/cifar-10/lf-cbm-concepts.txt
+  path: concepts/cifar-10/lf-cbm-concepts.txt
 encoder: google/siglip2-base-patch16-224
 method:
   name: linear
