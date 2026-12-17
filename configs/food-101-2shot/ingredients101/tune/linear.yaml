@@ -1,0 +1,19 @@
+run_name: initial
+use_wandb: true
+dataset:
+  name: food-101
+  root_dir: data/food-101
+  in_memory: true
+  shots: 2
+concepts:
+  name: ingredients101
+  path: data/food-101/ingredients101.txt
+encoder: google/siglip2-base-patch16-224
+method:
+  name: linear
+  hparams: {}
+  search_space:
+    alpha: [0.00001, 0.0001, 0.001, 0.01, 0.1]
+num_trials: 1
+device: cpu
+batch_size: 256
