@@ -6,6 +6,7 @@ import open_clip
 import torch
 from PIL import Image
 from transformers import AutoModel, AutoProcessor
+
 from castle.enums import SupportedEncoder
 
 SUPPORTED_ENCODERS: dict[str, dict[str, Any]] = {

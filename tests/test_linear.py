@@ -11,7 +11,7 @@ from castle.configs import TrainConfig
 from castle.evaluate import main as evaluate
 from castle.models.linear import LinearModel
 from castle.models.registry import load_model
-from castle.train import train
+from castle.training import train
 
 
 class LinearTests(TestCase):
@@ -38,7 +38,7 @@ class LinearTests(TestCase):
                         settings.pop("concepts")
                     config = TrainConfig(**settings)
                     with patch(
-                        "castle.train._encode_concepts", return_value=torch.eye(3)
+                        "castle.training._encode_concepts", return_value=torch.eye(3)
                     ) as encode:
                         train(config)
                         self.assertEqual(encode.call_count, int(with_concepts))

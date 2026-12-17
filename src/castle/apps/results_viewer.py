@@ -8,7 +8,7 @@ import polars as pl
 import streamlit as st
 import yaml
 
-from castle.apps.hparam_sweep_viewer import launch
+from castle.apps.common import launch
 
 METHODS = {"linear": "Linear", "pcbm": "PCBM", "pcbm-h": "PCBM-H", "creg": "CReg"}
 COLORS = ["#79869e", "#d78622", "#5661d6", "#00977d"]

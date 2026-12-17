@@ -1,8 +1,7 @@
-from lightning.pytorch.utilities.warnings import PossibleUserWarning
-
-
 import logging
 import warnings
+
+from lightning.pytorch.utilities.warnings import PossibleUserWarning
 
 
 def filter_annoying_outputs() -> None:

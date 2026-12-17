@@ -1,9 +1,9 @@
 from pathlib import Path
-from sklearn.model_selection import train_test_split
+
 import numpy as np
+from sklearn.model_selection import train_test_split
 from torchvision.datasets import CIFAR10
 from tqdm import tqdm
-
 
 _CIFAR10_URL = (
     "https://huggingface.co/datasets/MIT-OL-AI-D/cifar-10-python/"

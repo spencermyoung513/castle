@@ -2,10 +2,10 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 import torch
-from torch.nn import functional as F
 import wandb
 import yaml
 from dotenv import load_dotenv
+from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
 from castle.metrics import TestMetrics, fit_temperature

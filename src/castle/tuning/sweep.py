@@ -7,7 +7,7 @@ from tempfile import mkdtemp
 from time import perf_counter
 
 from castle.configs import ShotCount
-
+from castle.tuning.search import TuneOptions, execute
 
 _ROOT = Path.cwd()
 
@@ -64,39 +64,31 @@ def _configs(path: Path) -> list[Path]:
 
 def run_sweep(
     path: Path,
+    options: TuneOptions,
+    *,
     jobs: int = 1,
-    dry_run: bool = False,
     shots: tuple[ShotCount, ...] = (),
-    expand_rounds: int | None = None,
-    sources: tuple[str, ...] = (),
-    optional: tuple[str, ...] = (),
-    cleanup: bool = False,
-    local: bool = False,
-    run_name: str | None = None,
-    evaluate: bool = False,
-    resume: bool = False,
-    resume_if_exists: bool = False,
 ) -> None:
     extra = []
-    if expand_rounds is not None:
-        extra.extend(["--expand-rounds", str(expand_rounds)])
-    if evaluate:
+    if options.expand_rounds is not None:
+        extra.extend(["--expand-rounds", str(options.expand_rounds)])
+    if options.evaluate_best:
         extra.append("--evaluate-best")
-    if resume:
+    if options.resume:
         extra.append("--resume")
-    if resume_if_exists:
+    if options.resume_if_exists:
         extra.append("--resume-if-exists")
     configs = _configs(path)
     groups = shots or (None,)
-    if run_name is not None:
-        extra.extend(["--run-name", run_name])
-    for name in sources:
+    if options.run_name is not None:
+        extra.extend(["--run-name", options.run_name])
+    for name in options.reuse_from:
         extra.extend(["--reuse-from", name])
-    for name in optional:
+    for name in options.reuse_if_present:
         extra.extend(["--reuse-if-present", name])
-    if cleanup:
+    if options.cleanup:
         extra.append("--cleanup")
-    if local:
+    if options.local:
         extra.append("--local")
 
     def flags(count: ShotCount | None) -> list[str]:
@@ -105,7 +97,7 @@ def run_sweep(
     total = len(configs) * len(groups)
     noun = "job" if total == 1 else "jobs"
     print(f"Found {total} {noun} for {path} (up to {jobs} at a time)")
-    if dry_run:
+    if options.dry_run:
         totals = [0, 0, 0]
         for count in groups:
             for config in configs:
@@ -114,25 +106,10 @@ def run_sweep(
                         ["uv", "run", "tune", "--config", str(config)] + flags(count)
                     )
                 )
-                if sources or optional:
-                    from castle.tune import execute
-
-                    report = execute(
-                        config,
-                        expand_rounds,
-                        list(sources),
-                        list(optional),
-                        local,
-                        True,
-                        cleanup,
-                        evaluate,
-                        resume,
-                        resume_if_exists,
-                        run_name=run_name,
-                        shots=count,
-                    )
+                if options.reuse_from or options.reuse_if_present:
+                    report = execute(config, options, shots=count)
                     totals = [x + y for x, y in zip(totals, report)]
-        if sources or optional:
+        if options.reuse_from or options.reuse_if_present:
             print(f"Completed {totals[0]}, reusable {totals[1]}, pending {totals[2]}")
         return
 

@@ -5,10 +5,9 @@ from castle.models.base import ConceptModel
 from castle.models.creg import ConceptRegularizedModel
 from castle.models.linear import LinearModel
 from castle.models.pcbm import (
-    PostHocConceptBottleneckModel,
     HybridPostHocConceptBottleneckModel,
+    PostHocConceptBottleneckModel,
 )
-
 
 MODEL_REGISTRY: dict[SupportedConceptModel, type[ConceptModel]] = {
     SupportedConceptModel.LINEAR: LinearModel,

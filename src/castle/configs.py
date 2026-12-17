@@ -1,8 +1,9 @@
 from pathlib import Path
 from typing import Annotated, Literal
+
 from pydantic import BaseModel, Field, model_validator
 
-from castle.enums import SupportedDataset, SupportedEncoder, SupportedConceptModel
+from castle.enums import SupportedConceptModel, SupportedDataset, SupportedEncoder
 
 
 class MethodConfig(BaseModel):
@@ -108,6 +109,7 @@ class TuneConfig(TrainConfig):
     @model_validator(mode="after")
     def validate_search_space(self) -> "TuneConfig":
         from inspect import signature
+
         from castle.models.registry import MODEL_REGISTRY
 
         for name in self.reuse_from:

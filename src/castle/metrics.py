@@ -1,6 +1,6 @@
 import torch
-from scipy.linalg import qr
 from pydantic import BaseModel
+from scipy.linalg import qr
 
 
 class EvaluationMetrics(BaseModel):

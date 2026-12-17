@@ -1,9 +1,9 @@
 from pathlib import Path
-from sklearn.model_selection import train_test_split
+
 import numpy as np
+from sklearn.model_selection import train_test_split
 from torchvision.datasets import CIFAR100
 from tqdm import tqdm
-
 
 _CIFAR100_URL = (
     "https://huggingface.co/datasets/nakroy/cifar100-python/"

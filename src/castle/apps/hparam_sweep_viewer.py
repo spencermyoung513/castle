@@ -1,5 +1,3 @@
-import os
-import sys
 from itertools import product
 from pathlib import Path
 
@@ -9,6 +7,7 @@ import streamlit as st
 import yaml
 from matplotlib.figure import Figure
 
+from castle.apps.common import launch
 from castle.results import read_tuning_results
 
 METRICS = {
@@ -174,21 +173,6 @@ def view() -> None:
             results.join(data.select("candidate"), on="candidate", how="semi"),
             hide_index=True,
         )
-
-
-def launch(path: str) -> None:
-    os.execv(
-        sys.executable,
-        [
-            sys.executable,
-            "-m",
-            "streamlit",
-            "run",
-            path,
-            "--server.address=localhost",
-            "--browser.gatherUsageStats=false",
-        ],
-    )
 
 
 def main() -> None:

@@ -11,8 +11,12 @@ from torch.nn import functional as F
 
 from castle.datamodule import EmbeddingDataModule
 from castle.metrics import concept_basis, weight_alignment
-from castle.models.base import ConceptModel, fit_head, log_classification_metrics
-from castle.models.linear import SGDModel
+from castle.models.base import (
+    ConceptModel,
+    SGDModel,
+    fit_head,
+    log_classification_metrics,
+)
 
 
 class PostHocConceptBottleneckModel(SGDModel):

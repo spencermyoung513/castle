@@ -6,7 +6,9 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from castle import sweep, tune
+from castle import tune
+from castle.tuning import sweep
+from castle.tuning.search import TuneOptions
 
 
 class RunnerTests(TestCase):
@@ -66,6 +68,35 @@ class RunnerTests(TestCase):
             self.assertIn("--expand-rounds 0", command)
             self.assertIn("--local", command)
 
+    def test_sweep_preview_with_reused_trials(self) -> None:
+        path = Path("configs/cifar-10/class-name-concepts/tune/creg.yaml")
+        args = [
+            "tune",
+            "--config",
+            str(path),
+            "--dry-run",
+            "--shots",
+            "2",
+            "full",
+            "--reuse-from",
+            "previous",
+            "--reuse-if-present",
+            "optional",
+        ]
+        options = TuneOptions(
+            dry_run=True, reuse_from=("previous",), reuse_if_present=("optional",)
+        )
+        with (
+            patch.object(sys, "argv", args),
+            patch.object(sweep, "execute", return_value=(1, 2, 3)) as execute,
+            redirect_stdout(StringIO()) as output,
+        ):
+            tune.main()
+        self.assertEqual(execute.call_count, 2)
+        for shots in (2, "full"):
+            execute.assert_any_call(path.resolve(), options, shots=shots)
+        self.assertIn("Completed 2, reusable 4, pending 6", output.getvalue())
+
     def test_invalid_shots(self) -> None:
         for value in ("0", "-2", "half"):
             args = ["runner", "--config", "configs", "--shots", value]
@@ -100,7 +131,7 @@ class RunnerTests(TestCase):
                 redirect_stderr(output),
                 self.assertRaises(SystemExit) as error,
             ):
-                sweep.run_sweep(root / "configs", shots=(1, "full"))
+                sweep.run_sweep(root / "configs", TuneOptions(), shots=(1, "full"))
             self.assertEqual(error.exception.code, 1)
             self.assertIn("creg.yaml --shots full | progress", output.getvalue())
             self.assertIn("2/2 searches finished | 1 failed", output.getvalue())

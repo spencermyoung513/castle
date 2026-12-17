@@ -12,8 +12,9 @@ import yaml
 from castle.configs import TrainConfig, TuneConfig
 from castle.metrics import EvaluationMetrics, fit_temperature
 from castle.results import read_tuning_results
-from castle.train import train
-from castle.tune import _boundaries, _extensions, _summarize, tune
+from castle.training import train
+from castle.tuning.grid import boundaries, extensions
+from castle.tuning.search import _summarize, tune
 
 
 class TuneTests(TestCase):
@@ -34,7 +35,7 @@ class TuneTests(TestCase):
     def test_boundaries(self) -> None:
         space = {"a": [3, 1, 2], "b": [2, 1], "c": [1], "d": [1, 2, 3]}
         self.assertEqual(
-            _boundaries(space, {"a": 1, "b": 2, "c": 1, "d": 2}),
+            boundaries(space, {"a": 1, "b": 2, "c": 1, "d": 2}),
             ["a=1 (lower bound)", "b=2 (upper bound)"],
         )
 
@@ -49,7 +50,7 @@ class TuneTests(TestCase):
         winner = dict(alpha=0.1, l2_penalty=1, l1_ratio=0.99, gamma=2, lmbda=0.001)
         factors = {"alpha": 5, "l2_penalty": 4, "gamma": 2, "lmbda": 10}
         self.assertEqual(
-            _extensions(space, winner, factors), {"alpha": 0.5, "l2_penalty": 0.25}
+            extensions(space, winner, factors), {"alpha": 0.5, "l2_penalty": 0.25}
         )
 
     def test_expansion_resume(self) -> None:
@@ -71,9 +72,11 @@ class TuneTests(TestCase):
             output = config.get_run_dir("tune")
             metrics = EvaluationMetrics(accuracy=0.8, ce_loss=1, concept_alignment=0.5)
             with (
-                patch("castle.tune._prepare"),
-                patch("castle.tune._fit_trial", return_value=(metrics, 1)) as fit,
-                patch("castle.tune.train") as train_winner,
+                patch("castle.tuning.search.prepare_experiment"),
+                patch(
+                    "castle.tuning.search.fit_trial", return_value=(metrics, 1)
+                ) as fit,
+                patch("castle.tuning.search.train") as train_winner,
             ):
                 tune(config)
                 self.assertEqual(fit.call_count, 18)
@@ -140,9 +143,10 @@ class TuneTests(TestCase):
                 output = method / "tune/baseline"
                 with (
                     patch(
-                        "castle.train._encode_concepts", return_value=torch.eye(4)[:2]
+                        "castle.training._encode_concepts",
+                        return_value=torch.eye(4)[:2],
                     ) as encode,
-                    patch("castle.train._tracking_run", return_value=nullcontext()),
+                    patch("castle.training._tracking_run", return_value=nullcontext()),
                 ):
                     tune(config)
                     encode.assert_called_once()
@@ -185,7 +189,7 @@ class TuneTests(TestCase):
                         self.assertGreater(metrics["temperature"], 0)
                     last = method / "train/baseline-best/trial-5/metrics.yaml"
                     last.unlink()
-                    with patch("castle.train._fit_trial") as fit:
+                    with patch("castle.training.fit_trial") as fit:
                         tune(config, resume=True)
                         fit.assert_called_once()
                         self.assertEqual(fit.call_args.args[2], 4)

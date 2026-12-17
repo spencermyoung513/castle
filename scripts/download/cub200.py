@@ -5,7 +5,6 @@ from sklearn.model_selection import train_test_split
 from torchvision.datasets.utils import download_and_extract_archive
 from tqdm import tqdm
 
-
 _CUB200_URL = "https://data.caltech.edu/records/65de6-vp158/files/CUB_200_2011.tgz"
 _CUB200_MD5 = "97eceeb196236b17998738112f37df78"
 

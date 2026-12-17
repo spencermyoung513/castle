@@ -4,7 +4,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from castle.configs import TrainConfig
-from castle.train import _tracking_run
+from castle.training import _tracking_run
 
 
 class TrackingTests(TestCase):

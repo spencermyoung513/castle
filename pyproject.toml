@@ -44,4 +44,5 @@ embed = "castle.embed_dataset:main"
 
 
 [tool.ruff.lint]
+extend-select = ["I"]
 ignore = ["F722"]

@@ -1,11 +1,16 @@
 from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Self, Literal
+from typing import Literal, Self
+
 import lightning as L
+import numpy as np
 import torch
 from lightning.pytorch.callbacks import EarlyStopping
 from lightning.pytorch.loggers import Logger
+from sklearn.linear_model import SGDClassifier
+from sklearn.metrics import log_loss
 from torch.nn import functional as F
 from tqdm import tqdm
 
@@ -74,6 +79,67 @@ class ConceptModel(ABC):
     @property
     @abstractmethod
     def concept_alignment(self) -> float | None: ...
+
+    def fit_metrics(self) -> dict[str, int | float]:
+        return {}
+
+
+class SGDModel(ConceptModel):
+    classifier: SGDClassifier
+
+    @abstractmethod
+    def _features(self, X: torch.Tensor) -> torch.Tensor: ...
+
+    @torch.inference_mode()
+    def fit(
+        self, datamodule: EmbeddingDataModule, *, logger: Logger | None = None
+    ) -> Self:
+        datamodule.setup(stage="fit")
+        assert datamodule._train_ds is not None
+        features, y = [], []
+        for X_batch, y_batch in datamodule.train_dataloader():
+            features.append(self._features(X_batch))
+            y.append(y_batch)
+        features = torch.cat(features, dim=0).cpu().numpy()
+        y = torch.cat(y, dim=0).cpu().numpy()
+        self.classifier.fit(features, y)
+        if logger is not None:
+            loss, correct = self._score_features(features, y)
+            val = self.evaluate(datamodule, split="val")
+            metrics = {
+                "train/ce-loss": loss / len(y),
+                "train/acc": correct / len(y),
+                "val/ce-loss": val.ce_loss,
+                "val/acc": val.accuracy,
+            }
+            if self.concept_alignment is not None:
+                metrics["train/concept-alignment"] = self.concept_alignment
+            logger.log_metrics(metrics)
+        return self
+
+    def _score_features(self, features: np.ndarray, y: np.ndarray) -> tuple[float, int]:
+        probabilities = self.classifier.predict_proba(features)
+        loss = log_loss(
+            y, probabilities, labels=self.classifier.classes_, normalize=False
+        )
+        correct = int(np.count_nonzero(self.classifier.predict(features) == y))
+        return float(loss), correct
+
+    def _score_batch(self, X: torch.Tensor, y: torch.Tensor) -> tuple[float, int]:
+        features = self._features(X).cpu().numpy()
+        return self._score_features(features, y.cpu().numpy())
+
+    @torch.inference_mode()
+    def predict_class_logits(self, X: torch.Tensor) -> torch.Tensor:
+        features = self._features(X)
+        logits = torch.tensor(self.classifier.decision_function(features.cpu().numpy()))
+        if logits.ndim == 1:
+            return torch.stack((torch.zeros_like(logits), logits), dim=1)
+        # SGDClassifier normalizes one-vs-rest sigmoid probabilities across classes.
+        return torch.nn.functional.logsigmoid(logits.double())
+
+    def fit_metrics(self) -> dict[str, int | float]:
+        return {"sklearn/n-iter": int(self.classifier.n_iter_)}
 
 
 def log_classification_metrics(
